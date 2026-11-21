@@ -1,0 +1,20 @@
+{
+  "trigger": "button[data-composer-navigation-target=reasoning]",
+  "composer-reasoning-menu": {
+    "view": "[data-model-picker-view=simple]",
+    "parts": {
+      "modelChip": "[data-model-picker-view-toggle]",
+      "slider": "[data-model-picker-power-slider]"
+    },
+    "hover": "[data-model-picker-power-slider] [role=slider]",
+    "visualThumb": "[class^=Thumb-h]"
+  },
+  "composer-model-menu": {
+    "view": "[data-model-picker-view=advanced]",
+    "parts": {
+      "firstRow": "[role=menuitemradio]",
+      "selectedRow": "[role=menuitemradio][aria-checked=true]"
+    },
+    "hover": "[role=menuitemradio]"
+  }
+}

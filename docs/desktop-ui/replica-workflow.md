@@ -48,6 +48,14 @@
 
 2026-11-20 手动验收（亮色、2554×1317、DPR 1）：模型列表、推理强度菜单各通过 `default` 和 `hover`。四张截图的像素差异为 1.60%–4.42%，均通过 8% 严格模式。共享 JVM 测试通过 7 项；本机结果在 `build/replica/actual-light-final/report.md`。
 
+## 通用组件入口（增量扩展）
+
+需要菜单之外的证据时，使用 [组件采集与比较](replica-components.md)：`extract.mjs find` 搜文字／aria／title／testid，`inspect` 有界查看 DOM，`component` 按独立 `replica-selectors/v1` 配置采集 root、parts 与真实 default／hover／focus 状态。继续使用本机 CDP 与显式目标选择，不增加浏览器依赖；旧 `ping`／`tokens`／`composer` 和 `selectors.json` 不变。
+
+组件证据为独立 `replica-component/v1`，由 `verify-components.mjs` 离线读取；严格像素模式缺图、坏图、尺寸或密度不匹配都不通过。原版选择器和基准必须实采，不提供猜测选择器。已接通的 `ComposerComponentDumpTest` 用真实 composer 和已有加号按钮语义导出三状态；无基准时输出明确标为 **probe**，比较器拒绝把它当原版或配对实际结果。它只证明导出链路可用，不改变模型／推理菜单收口结论。
+
+现有 `cycle.mjs` 的 `p0`／`extended`／`menus` 范围保持不变；新组件暂用显式 `./kotlin test` 加独立比较，不增加无人值守循环或未建立原版基准的 suite。任务沿用 Kaneo HARNESS-76；命令、schema、行为观察清单及本轮验证索引见组件文档。
+
 ## 工具选择与行为采证
 
 - **原版 Codex：** 用 CDP 读 DOM、计算样式、几何、截图与过渡，并驱动任务所需的交互。只有原生菜单、系统对话框、窗口拖动等 CDP 够不到的路径才使用系统无障碍或人工操作。在已交办的复刻任务内，可为触发测试界面状态发送测试消息、创建／切换／可恢复地清理专用测试会话、调整并恢复相关设置、运行测试任务，不必逐步再问；优先隔离测试数据。记录触发步骤、副作用、清理或恢复方法及结果。真实用户数据删除、不可逆操作、凭据、费用或账号操作仍需确认。通过 `Runtime.evaluate` 临时修改 DOM／CSS 时，先明确恢复步骤，用后无论成功失败都恢复，继续采证前复核。
