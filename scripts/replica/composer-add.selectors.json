@@ -1,0 +1,61 @@
+{
+  "schema": "replica-selectors/v1",
+  "components": {
+    "composer-add-button": {
+      "root": "button[data-composer-navigation-target=\"add-context\"]",
+      "parts": {
+        "icon": ":scope > span:first-child > svg"
+      },
+      "target": "icon",
+      "states": [
+        "default",
+        "hover"
+      ],
+      "theme": "light",
+      "before": [
+        {
+          "type": "key",
+          "key": "Escape"
+        }
+      ],
+      "after": []
+    },
+    "composer-add-menu": {
+      "root": ".composer-home-top-menu",
+      "parts": {
+        "AddFiles": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(1)",
+        "AttachClaude": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(2)",
+        "UseWorkInProject": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(3)",
+        "SetTarget": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(4)",
+        "PlanMode": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(5)",
+        "Draw": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(2) > button:nth-child(6)",
+        "Documents": ":scope > div:nth-child(1) > div:nth-child(2) > div:nth-child(2) > button:nth-child(1)",
+        "Pdf": ":scope > div:nth-child(1) > div:nth-child(2) > div:nth-child(2) > button:nth-child(2)",
+        "AddHeading": ":scope > div:nth-child(1) > div:nth-child(1) > div:nth-child(1)",
+        "PluginsHeading": ":scope > div:nth-child(1) > div:nth-child(2) > div:nth-child(1)"
+      },
+      "target": "AttachClaude",
+      "states": [
+        "default",
+        "hover"
+      ],
+      "theme": "light",
+      "before": [
+        {
+          "type": "key",
+          "key": "Escape"
+        },
+        {
+          "type": "click",
+          "selector": "button[data-composer-navigation-target=\"add-context\"]"
+        }
+      ],
+      "after": [
+        {
+          "type": "key",
+          "key": "Escape"
+        }
+      ]
+    }
+  }
+}

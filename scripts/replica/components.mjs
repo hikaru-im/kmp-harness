@@ -123,7 +123,9 @@ export async function sampleDom(config) {
 }
 function actDom(config, action) {
   const root = document.querySelector(config.root);
-  if (action === 'blur') { document.activeElement?.blur(); return; }
+  // A suggestion panel can depend on its external composer retaining focus. Reset only
+  // focus inside this component; blurring unrelated input closes the panel under test.
+  if (action === 'blur') { if (root?.contains(document.activeElement)) document.activeElement.blur(); return; }
   const nodes = root?.querySelectorAll(config.parts[config.target]);
   if (nodes?.length !== 1) throw Error('State target is missing or ambiguous');
   nodes[0].focus({ preventScroll: true });

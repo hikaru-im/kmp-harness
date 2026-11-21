@@ -9,9 +9,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextRange
@@ -53,6 +58,8 @@ public fun LiveConversationComposer(
     attachments: List<ComposerAttachment> = emptyList(),
     onAddAttachment: (() -> Unit)? = null,
     onRemoveAttachment: (String) -> Unit = {},
+    /** The Home route opts in; a pane may also have no active session. */
+    isHomeComposer: Boolean = false,
 ) {
     val configuredCap = LocalConversationEditorMaxHeight.current.coerceAtLeast(HarnessTokens.Composer.ThreadEditorMinHeight)
     val suppliedViewport = LocalConversationViewportHeight.current
@@ -75,15 +82,18 @@ public fun LiveConversationComposer(
         multilineDraft = editor.text.contains('\n'),
     )
     var enterHeld by remember(hostId, identity, sessionId) { mutableStateOf(false) }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val editorFocusRequester = remember { FocusRequester() }
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) { if (!windowFocused) enterHeld = false }
     LaunchedEffect(hostId, identity, sessionId, state.draft) {
         if (editor.text != state.draft) editor = TextFieldValue(state.draft,
             TextRange(editor.selection.start.coerceIn(0, state.draft.length), editor.selection.end.coerceIn(0, state.draft.length)))
     }
+    var addMenuTopPx by remember { mutableStateOf<Float?>(null) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // The start-aligned popup begins at the plus button, one footer inset inside the card.
-        val addMenuWidth = (maxWidth - HarnessTokens.Composer.FooterPaddingX).coerceAtLeast(0.dp)
+        // The measured home suggestion panel aligns with the whole card, not the inset plus button.
+        val addMenuWidth = maxWidth
         val viewport = suppliedViewport ?: if (constraints.hasBoundedHeight) maxHeight else null
         val editorCap = if (viewport == null) configuredCap else minOf(configuredCap,
             (viewport * HarnessTokens.Composer.ViewportFraction).coerceAtLeast(HarnessTokens.Composer.ThreadEditorMinHeight))
@@ -92,6 +102,7 @@ public fun LiveConversationComposer(
         Surface(
             // The live card overlaps the rail's last 4dp, so it starts `RailHeight` below the strip.
             Modifier.fillMaxWidth().padding(top = if (topRail != null) HarnessTokens.Composer.RailHeight else 0.dp)
+                .onGloballyPositioned { addMenuTopPx = it.positionInWindow().y }
                 // CONV-11: Escape stops the running turn. When the turn is settled this returns
                 // false, leaving the existing popup/back key handling untouched.
                 .onPreviewKeyEvent { event ->
@@ -130,12 +141,17 @@ public fun LiveConversationComposer(
                         if (value.text != previousText) onDraftChange(value.text)
                     },
                     // Live editor: the wrapper keeps `0 12px`; the thread input row measures 44 high.
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Composer.PaddingX)
+                    modifier = Modifier.fillMaxWidth().focusRequester(editorFocusRequester)
+                        .padding(horizontal = HarnessTokens.Composer.PaddingX)
                         .heightIn(min = minOf(if (welcome) HarnessTokens.Composer.WelcomeEditorMinHeight
                         else HarnessTokens.Composer.ThreadEditorMinHeight, editorCap), max = editorCap)
                         .onFocusChanged { if (!it.isFocused) enterHeld = false }
                         .onPreviewKeyEvent { event ->
                             when {
+                                isHomeComposer && event.key == Key.Tab && event.type == KeyEventType.KeyDown &&
+                                    !event.isShiftPressed && !event.isCtrlPressed &&
+                                    !event.isAltPressed && !event.isMetaPressed ->
+                                    focusManager.moveFocus(FocusDirection.Next)
                                 event.key != Key.Enter && event.key != Key.NumPadEnter -> false
                                 event.type == KeyEventType.KeyUp -> {
                                     val consumed = enterHeld
@@ -185,7 +201,8 @@ public fun LiveConversationComposer(
                     selectedReasoning = selectedReasoning, onManageModels = onManageModels,
                     submitShortcut = submitShortcut,
                     attachments = attachments, onAddAttachment = onAddAttachment,
-                    onRemoveAttachment = onRemoveAttachment, addMenuWidth = addMenuWidth,
+                    onRemoveAttachment = onRemoveAttachment, addMenuWidth = addMenuWidth, addMenuTopPx = addMenuTopPx,
+                    onAddMenuEscape = { editorFocusRequester.requestFocus() }, isHomeComposer = isHomeComposer,
                     // Codex never prints the blocked reason above the composer: it is the submit
                     // button's tooltip, and clicking the dimmed button opens `BlockedSubmitDialog`.
                     submitBlockedReason = submitUnavailableReason)

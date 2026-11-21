@@ -25,7 +25,10 @@ function workspace(t) {
 }
 function mockClient(options = {}) {
   let pointer = { x: 0, y: 0 }; const events = [];
-  const body = { blur() { document.activeElement = body; } };
+  const body = { blur() {
+    if (options.preserveExternalFocus) throw Error('External composer focus must be preserved');
+    document.activeElement = body;
+  } };
   const root = { id: 'composer', tagName: 'DIV', children: [], childNodes: [], innerText: 'Add context',
     getAttribute: () => null, getBoundingClientRect: () => ({ x: 20, y: 20, width: 100, height: 60 }) };
   const button = { id: 'add', tagName: 'BUTTON', children: [], childNodes: [{ nodeType: 3, textContent: 'Add context' }],
@@ -35,8 +38,9 @@ function mockClient(options = {}) {
     matches(selector) { return selector === ':hover' ? pointer.x >= 30 && pointer.x < 50 && pointer.y >= 30 && pointer.y < 50 :
       selector === ':focus-visible' ? document.activeElement === button && !!options.focusVisible : false; } };
   root.children = [button]; root.querySelectorAll = selector => selector === '#add' ? [button] : [];
+  root.contains = node => node === root || node === button;
   root.checkVisibility = button.checkVisibility = () => !options.hiddenAncestor;
-  const document = { body: root, documentElement: { scrollWidth: 200, scrollHeight: 1000 }, activeElement: button,
+  const document = { body: root, documentElement: { scrollWidth: 200, scrollHeight: 1000 }, activeElement: options.preserveExternalFocus ? body : button,
     querySelectorAll(selector) { if (options.missingRoot) return []; return selector === '#composer' ? [root] : selector === '#add' ? [button] : []; },
     querySelector(selector) { return this.querySelectorAll(selector)[0]; },
     createTreeWalker() { let i = 0; return { currentNode: root, nextNode() { return i++ === 0 ? button : null; } }; } };
@@ -102,6 +106,13 @@ test('selectors reject unsupported/empty states, missing parts and ambiguous tar
     const config = recipe(); Object.assign(config.components['composer-add'], patch);
     assert.throws(() => componentConfig(config, 'composer-add'));
   }
+});
+test('reset preserves external composer focus while capturing a suggestion panel', async t => {
+  const dir = workspace(t), r = recipe(); r.components['composer-add'].states = ['default', 'hover'];
+  const client = mockClient({ preserveExternalFocus: true });
+  const external = client.context.document.activeElement;
+  await captureComponent(client, r, 'composer-add', resolve(dir, 'reference'));
+  assert.equal(client.context.document.activeElement, external);
 });
 test('capture drives isolated states even in focus/hover/default order and cleans up', async t => {
   const dir = workspace(t), client = mockClient({ focusVisible: true }), config = recipe();

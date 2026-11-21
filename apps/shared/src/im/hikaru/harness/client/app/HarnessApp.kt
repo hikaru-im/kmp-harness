@@ -941,7 +941,8 @@ public fun HarnessApp(
             }
         }
         LiveConversationComposer(
-            state = composerState, onDraftChange = { if (homeComposerIsCurrent()) conversation.updateDraft(it) },
+            state = composerState, isHomeComposer = true,
+            onDraftChange = { if (homeComposerIsCurrent()) conversation.updateDraft(it) },
             enterBehavior = generalState.settings.enterBehavior, shortcutPlatform = shortcuts.platform,
             onSubmit = {
                 if (submitReason == null && !submitBlockedWithoutHint && homeComposerIsCurrent()) {
@@ -1241,6 +1242,7 @@ public fun HarnessApp(
         pendingAssociationNotice()
         LiveConversationComposer(
             state = if (bound) paneState else ConversationState(host = conversationHost, selectedSessionId = sessionId),
+            isHomeComposer = false,
             onDraftChange = { if (stillBound()) paneController.updateDraft(it) },
             enterBehavior = generalState.settings.enterBehavior, shortcutPlatform = shortcuts.platform,
             onSubmit = {
