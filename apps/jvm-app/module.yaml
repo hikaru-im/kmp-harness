@@ -25,7 +25,7 @@ dependencies:
   - ../../modules/boot
   - ../../modules/profile-file
   - io.ktor:ktor-client-cio:3.5.1
-  - org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0
+  - $kotlin.serialization.json
   - $compose.desktop.currentOs
   # skiko's `currentSystemTheme` is the pull API Compose's own `ProvideSystemTheme` reads to follow the
   # host appearance. ui-desktop 1.12.1 depends on this exact version (its POM), which Compose's desktop
@@ -49,11 +49,11 @@ settings:
     enabled: true
     version: 1.12.1
   kotlin:
-    serialization: json
+    serialization: enabled
 
 test-dependencies:
   - org.jetbrains.compose.ui:ui-test:1.12.1
-  - androidx.room3:room3-runtime:3.0.0
+  - androidx.room3:room3-runtime:3.0.3
   - androidx.sqlite:sqlite-bundled-jvm:2.6.2
   - ../../modules/agent-loop
   - ../../modules/exec-jvm

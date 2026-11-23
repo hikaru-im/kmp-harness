@@ -1,10 +1,11 @@
 # Shared configuration for platform-neutral contracts and Compose client code.
 settings:
   kotlin:
-    version: 2.3.10
-    serialization: json
+    version: 2.4.20
+    serialization: enabled
 
 dependencies:
+  - $kotlin.serialization.json
   - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0
 
 test-dependencies:

@@ -11,17 +11,16 @@ dependencies:
   - ../session-api
   - ../session-persistence
   - ../tools
-  - androidx.room3:room3-runtime:3.0.0
-  - androidx.sqlite:sqlite-async:2.7.0
+  - androidx.room3:room3-runtime:3.0.3
+  - androidx.sqlite:sqlite-async:2.7.1
   - androidx.sqlite:sqlite-bundled-jvm:2.6.2
-  - org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0
 
 settings:
   kotlin:
     ksp:
-      version: 2.3.10
+      version: 2.3.12
       processors:
-        - androidx.room3:room3-compiler:3.0.0
+        - androidx.room3:room3-compiler:3.0.3
 
 test-dependencies:
   - ../agent-loop

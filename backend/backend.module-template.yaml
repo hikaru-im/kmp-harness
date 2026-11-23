@@ -9,9 +9,10 @@ settings:
       - org.bouncycastle:bcprov-jdk15on
   springBoot: enabled
   kotlin:
-    serialization: json
+    serialization: enabled
     allOpen:
       presets: [spring]
 
 dependencies:
   - $kotlin.reflect
+  - $kotlin.serialization.json
