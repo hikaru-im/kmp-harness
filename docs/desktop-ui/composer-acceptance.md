@@ -115,6 +115,105 @@ r5 曾使用隔离 `/tmp` home、合成 fixture 和无效本机端点启动完�
 
 在现有验收记录中补充区域、触发步骤、环境、观察结果和证据路径。结论区分「已观察」（不等于 Compose 已验收）、「实测原版无此行为」和「未验证」（注明原因）；合成数据单独标注。第二轮换一个维度复查并记录新增状态；没有发现新状态不替代已有场景的验收证据。
 
+## Composer 区域探索 pass 1（HARNESS-79）
+
+日期：2026-11-22。仓库的 [AGENTS.md](../../AGENTS.md) 要求用 Kaneo 与本目录文档跟踪，不建立根目录平行 `TODO.md`／`STATES.md`；本轮登记为 HARNESS-79，以下记录承担 pass 1 状态账。只做原版观察与可逆状态输入，没有改 Compose。
+
+环境为本机 Codex CDP 页面 `app://-/index.html`、浅色、2554×1317 CSS px、DPR 1、`zh-CN`。模板压缩包中的 `explore.mjs` 不在仓库，且所需 `puppeteer-core` 未安装；其 `--click` 会遍历并点击区域内所有可用控件。由于发送按钮当时可用，本轮改用仓库的本机 CDP 通道，只对已知加号、权限和模型入口作定向点击，不点发送或菜单业务项。
+
+| 区域／状态 | pass 1 实测 | 状态与 scenario |
+| --- | --- | --- |
+| Composer 空白外观 | 初始布局约 736×98 px；编辑器 712×40 px；加号 28×28 px、权限入口 73×28 px、模型／强度入口约 147×28 px、发送按钮 28×28 px。发送按钮在空白字符编辑器状态仍可用。 | 已观察；没有把带空白字符的编辑器记作可复用的纯空基准。 |
+| 输入与布局 | 在编辑器里插入合成文本并测量：单行 26 字符时高 40 px；4 行时高 80 px；1200 个无空格字符时高 260 px；32 行时可视滚动容器高 320 px、scrollHeight 640 px、scrollTop 318 px，Composer footer 高 356 px。测试前唯一编辑器内容是 1 个空白字符；测试结束后逐字恢复（相等断言通过），内容本身未输出或保存。 | 已观察，合成输入；CDP `insertText` 不等同于真实粘贴或 IME。 |
+| 加号建议面板 | 点击加号打开 736×320 px 面板，位于按钮上方；界面含文件和文件夹、附加 Claude、项目／目标、计划、绘图及插件相关项。默认第一行有背景高亮，点击空白区域关闭；空白点击后焦点落在页面主区域。 | 面板及 hover 的既有基准见 [HARNESS-78 记录](composer-add-menu-acceptance.md) 与 `scripts/replica/composer-add.selectors.json`；本轮不重复建立菜单实现。 |
+| 权限面板 | 打开后约 298×204 px，含请求批准、帮我批准、完全访问权限、自定义四项；入口显示当前为 `自定义 (config.toml)`。只打开和关闭，没有切换权限。 | 新增 [权限菜单 selector recipe](../../scripts/replica/composer-exploration.selectors.json)，覆盖 default／hover；selector 结构校验通过，但组件导出因 `Visibility observation timed out` 失败，不能算截图验收通过。 |
+| 模型／强度面板 | 打开后当前视口可见区域约 254×96 px；显示 `6.2 Sol · Codex`、当前高档（5 档中的第 3 档）及模型列表。只打开和关闭，没有选择模型或改变档位。 | 已观察；已有 [模型／强度 selectors](../../scripts/replica/selectors.json)，本轮未改变选择。 |
+| 文件附件 | 加号菜单首行“文件和文件夹”打开 macOS 原生文件选择器 sheet。CDP 未收到 `Page.fileChooserOpened`；通过 macOS Accessibility 的 Command-Shift-G 定位 fixture 目录，Command+A 选中 4 项（图片 `image.png`、文本 `note.txt`、Python 文件 `sample.py`、长文件名 `.md`），辅助使用树确认 4 个文件行均已选中。四项同时进入 Composer：滚动区 736×130 px，`overflow-x:auto`，`scrollWidth=clientWidth=736`、`scrollLeft=0`；三个文档卡片各 160×122 px，图片卡片 122×122 px。长文件名标签宽 124 px、scrollWidth 645 px，使用省略号截断。另以唯一合成文本文件探测附件数量，累计 12、32、64、100、101、128、256 项均全部接受，未见拒绝或提示；256 项时滚动区内容宽 43024 px。编辑器始终保持空白字符；最后逐项移除所有附件，确认清空。 | **已观察**：已实测四种原始 fixture 同时添加／移除、长名称截断及当前窗口下无横向溢出；附件数至少可达 256，未触达精确上限。该数量测试只覆盖小型文本文件且未发送。新增 `composer-attachment-card` selector scenario；fixture 需先经原生选择器无障碍操作准备，组件截图导出尚未验证。 |
+| 键盘与其他流程 | CDP Tab 将焦点从编辑器移到加号；该次 Enter 没有观测到菜单打开，随后 Escape 将焦点带回编辑器。Space、Shift+Tab、真实 IME、真实粘贴、拖放、任务运行、发送／停止／失败恢复均未验证。菜单行 computed transition 为 0s；弹层进出时长未测。 | 键盘结果只代表本次 CDP 注入；真实键盘路径仍待确认。没有触发发送或后端请求。 |
+| 环境 | 只观察浅色、2554×1317、DPR 1、中文界面。 | 暗色、窄／矮窗口、系统缩放和其他语言未验证。 |
+
+探索期间编辑器的 accessible label 从「随心输入」变为「和 Codex 一起工作」；原因未确认。没有显式触发发送按钮，也没有尝试删除或切换任何会话；结束时四种原始 fixture 和 256 个数量探测文件均已从 Composer 移除，弹层关闭，编辑器原有空白字符恢复。数量上限没有在 256 项内触达，且没有测试发送／后端限制。权限菜单的组件截图导出仍受当前 CDP 页面可见性观察超时阻塞，因此本轮是带明确未验证项的第一轮探索记录，不等于 Composer 全面验收完成。
+
+### 探索轮次
+
+| 区域 | 轮次 | 覆盖维度 | 新增 selector scenario | 收敛状态 |
+| --- | --- | --- | --- | --- |
+| composer | 1 | 输入长度／换行／滚动、工具栏弹层、四种附件 fixture 同时添加／移除与长文件名截断、累计 256 个合成文本附件、Tab／Escape／外部点击、浅色当前视口、行 transition | `composer-permissions-menu`（截图导出阻塞）、`composer-attachment-card`（需先用无障碍添加 fixture；截图导出未验证） | 未收敛；附件精确上限／发送限制、超窄窗口溢出、IME、真实键盘及环境矩阵仍未验证 |
+| composer | 2 | 浅色根 token、权限菜单默认态、两个窄视口的空编辑器和工具栏、暗色媒体偏好探测 | 无；仅本地使用默认态临时 recipe，不改受版本控制的双状态契约 | 部分补齐；真实暗色、悬停、附件卡片和发送相关路径仍未验证 |
+| composer | 3 | 9 种空布局尺寸、三份本机文件 fixture、附件卡片 default／hover、375／320 px 横向滚动可达性、移除后恢复 | 本机临时 recipe 导出一张长文件名卡片的 default／hover | 本组完成；仅 CDP 模拟桌面视口，真实原生窗口缩放及其他未验证项仍按下文保留 |
+
+## Composer 区域探索 pass 2（HARNESS-79）
+
+日期：2026-11-22。同一本机 Codex CDP 页面，中文界面、DPR 1。仅采集原版；没有切换权限或发送消息，也未修改 Compose、运行 Compose 导出或做离线比对。
+
+| 场景 | 结果 | 本机证据（`build/`，不随 Git 分发） |
+| --- | --- | --- |
+| 浅色根样式变量 | 导出 1,631 个非空根 CSS 自定义属性，是整页库存，不等于 1,631 个 Composer token。与 Composer 相关的实测例子：`--composer-background-color` 为 `rgba(255, 255, 255, 0.96)`，`--color-background-composer-surface` 为 `rgb(255, 255, 255)`，`--opacity-composer-placeholder` 为 `.5`；按钮尺寸变量保留原式 `calc(.25rem * 7)`。 | [token JSON](../../build/replica/composer-exploration-pass2-20261122/codex-light-tokens.json) |
+| 权限菜单，浅色默认态 | 点击权限入口打开，目标行无 hover、focus 或 focus-visible，最后按 Escape 关闭。面板 298×204.25 CSS px，圆角 20 px、内边距 4 px；四个选项各约 290×42.56 px，字号 13 px，内边距 5×8 px。未点击任一权限项。 | [组件 JSON](../../build/replica/composer-exploration-pass2-20261122/permissions-menu-default-light/component.json) · [组件截图](../../build/replica/composer-exploration-pass2-20261122/permissions-menu-default-light/composer-permissions-menu-default.default.png) · [临时 recipe](../../build/replica/composer-exploration-pass2-20261122/permission-default-selectors.json) |
+| 权限菜单 hover | 原双状态 recipe 重试仍报 `State hover was not reached in isolation`。默认态导出不代表 hover 通过；没有强制伪类或放宽判定。 | [现有 selector recipe](../../scripts/replica/composer-exploration.selectors.json) |
+| 768×900、375×812 窄视口 | 以空编辑器观察：Composer 外框分别为 391×98、287×98 CSS px，编辑器分别为 367×40、263×40 CSS px。两档权限入口均只显示图标，模型／强度仍有文字，加号和禁用的发送按钮可见，工具栏未换行或出现可见重叠。375 px 时侧栏列表不再显示，只剩左侧图标栏；两档的可用宽度不只由 Composer 决定。未定位切换断点，也未验证长草稿、多附件、弹层或单独的低高度条件。 | [768 尺寸](../../build/replica/composer-exploration-pass2-20261122/viewports/codex-light-preference-narrow-768x900.json) · [375 尺寸](../../build/replica/composer-exploration-pass2-20261122/viewports/codex-light-preference-narrow-375x812.json) |
+| 2554×1317 暗色媒体偏好 | CDP 将 `matchMedia('(prefers-color-scheme: dark)')` 置为 `true`，但页面根元素的 computed `color-scheme` 仍为 `light`，截图仍是浅色。未切换应用主题；这不是暗色截图或暗色 token 基准。 | [暗色偏好探测 JSON](../../build/replica/composer-exploration-pass2-20261122/viewports/codex-dark-preference-wide.json) |
+
+两档窄视口均为桌面渲染器的 CDP 模拟，不是原生窗口缩放或移动端。视口和媒体覆盖已清除，复查恢复为 2554×1317、DPR 1、浅色。视口 PNG 保留在本机证据目录；底部裁带仍可能带入侧栏／会话上下文，不用作组件像素基准。既有页面错误不计入本轮发送或失败恢复证据。
+
+仍待验证：真实键盘的焦点顺序、IME 候选确认、系统粘贴、发送快捷键；隔离测试会话接可控本地响应后的发送／停止／失败恢复；附件卡片截图及窄窗的附件溢出；实际暗色、独立低高度、缩放和其他语言。当前没有合适的隔离发送会话与本地响应，不在活动配置中发消息；没有把 CDP 文本注入当成真实 IME 或粘贴。
+
+## Composer 区域探索 pass 3（HARNESS-79）
+
+日期：2026-11-22。通过本机 Codex CDP 采集；DPR 1、浅色。仅做视口模拟、测试 fixture 拖放和组件观察；没有向模型发送内容，也未修改 Compose。
+
+| 场景 | 结果 | 本机证据（`build/`，不随 Git 分发） |
+| --- | --- | --- |
+| 空 Composer 布局矩阵 | 覆盖 2554×1317、1440×900、1024×768、768×900、600×800、375×812、320×640、1440×480、375×480。空 Composer 高均为 98 px；宽度随中心内容列变化（736、647、391、512、287、232 px）。检测到的加号／权限／模型控件边界无相交。320 px 时权限入口收为图标；375×480 矮窗口截图中权限／模型入口均呈图标。375×480 的空 Composer 为 287×98 px。 | [320×640](../../build/replica/composer-layout-attachments-20261122/layout-matrix/minimum-320x640.png) · [375×480](../../build/replica/composer-layout-attachments-20261122/layout-matrix/short-375x480.png) · [1024×768](../../build/replica/composer-layout-attachments-20261122/layout-matrix/desktop-1024x768.png) · [尺寸 JSON](../../build/replica/composer-layout-attachments-20261122/layout-matrix/minimum-320x640.json) |
+| 附件布局 | 用 CDP `Input.dispatchDragEvent` 添加 3 个本机 fixture（`sample.txt`、`file-01.txt`、长文件名 Markdown）。Composer 高增至 228 px，单卡 160×122 px；三卡在宽视口并排。375×480 仍完整容纳 287×228 px Composer，控件边界无相交。视口是桌面渲染器 emulation，不代表原生窗口 resize。 | [宽视口](../../build/replica/composer-layout-attachments-20261122/layout-attached/wide-reference.png) · [375×812](../../build/replica/composer-layout-attachments-20261122/layout-attached/mobile-375x812.png) · [320×640](../../build/replica/composer-layout-attachments-20261122/layout-attached/minimum-320x640.png) · [375×480](../../build/replica/composer-layout-attachments-20261122/layout-attached/short-375x480.png) |
+| 长文件名卡片 default／hover | 通过真实 CDP mouse 状态导出，两种状态均满足隔离断言。卡片 160×122 px、圆角 10 px、背景 `rgb(246, 246, 246)`；文件名 12 px／16 px 行高、可用宽 124 px 并截断。hover 显示右上角移除按钮；default 不显示。 | [组件 JSON](../../build/replica/composer-layout-attachments-20261122/attachments/card-capture/component.json) · [default](../../build/replica/composer-layout-attachments-20261122/attachments/card-capture/composer-long-attachment-card.default.png) · [hover](../../build/replica/composer-layout-attachments-20261122/attachments/card-capture/composer-long-attachment-card.hover.png) |
+| 附件行横向可达性 | 375 px 时滚动容器 clientWidth 287、scrollWidth 520；320 px 时分别为 232、520，均为 `overflow-x:auto` 且隐藏滚动条。向右滚动后 `scrollLeft` 分别到 233／288 px，第三张长文件名卡片完全进入可视区域；向左滚动回到 0。 | [375 未滚动](../../build/replica/composer-layout-attachments-20261122/attachments/scroll/width-375-before-scroll.png) · [375 滚动后](../../build/replica/composer-layout-attachments-20261122/attachments/scroll/width-375-after-scroll.png) · [320 未滚动](../../build/replica/composer-layout-attachments-20261122/attachments/scroll/width-320-before-scroll.png) · [320 滚动后](../../build/replica/composer-layout-attachments-20261122/attachments/scroll/width-320-after-scroll.png) · [375 滚动 JSON](../../build/replica/composer-layout-attachments-20261122/attachments/scroll/width-375-after-scroll.json) |
+| 清理与权限边界 | 逐张通过 Composer 移除控件清理 fixture；确认移除按钮计数为 0、编辑器恢复为原始换行状态、Composer 回到 736×98 px，CDP viewport／媒体覆盖也已清除。尝试系统辅助访问快捷键时弹出 Claude 的屏幕录制／辅助访问权限请求；没有替用户授予权限，也没有继续通过 Accessibility 操作文件选择器。附件采集使用 CDP 文件拖放完成。 | [清理后截图](../../build/replica/composer-layout-attachments-20261122/attachments/after-cleanup.png) · [恢复状态 JSON](../../build/replica/composer-layout-attachments-20261122/attachments/after-cleanup.json) |
+
+当前证据确认：窄宽下附件卡片会被视口裁切，但滚动容器可通过横向滚动访问全部卡片；不要把“初始可见”误记成“附件丢失”。系统权限请求没有接受；原生文件选择器的最终关闭状态未独立确认。Pass 3 已完成本轮布局和卡片补验，但 HARNESS-79 仍有真实键盘／IME、发送与恢复、实际暗色等未验证项；未运行 Compose 导出或离线比对。
+
+## Composer 区域探索 pass 4（HARNESS-79）
+
+日期：2026-11-22。原版 Codex，中文界面、浅色、2554×1317 CSS px、DPR 1。CDP 用于读 DOM 和采集，macOS System Events 驱动真实按键。未修改 Compose、未执行 Compose 导出或离线比对，也未向真实模型发送消息。
+
+| 场景 | 结果 | 本机证据（`build/`，不随 Git 分发） |
+| --- | --- | --- |
+| 真实键盘焦点 | 编辑器按 Tab 后焦点在加号；在加号上按 Enter 打开「文件和文件夹」菜单；Escape 关闭菜单，焦点回到可编辑区。Enter 并未发给编辑器，不作为发送快捷键证据。 | System Events 操作、CDP 焦点及菜单状态检查 |
+| 真实中文 IME | 输入 `nihao`，编辑器收到了 `compositionstart`、逐步 `compositionupdate`；用空格确认后收到 `compositionend`（`你好`），文字留在草稿。清除测试文字后，编辑器恢复空白，发送按钮的 `aria-disabled` 为 `true`。未验证回车确认候选，也未改动系统剪贴板。 | [输入事件 JSON](../../build/replica/composer-exploration-pass4-20261122/ime-keyboard/confirmed-pinyin-space.json) · [Composer 截图](../../build/replica/composer-exploration-pass4-20261122/ime-keyboard/confirmed-pinyin-space.png) |
+| 同路径附件 | 将同一 `sample.txt` 放进同一次拖放，或分两次拖入，普通文件卡片均只有一张。只确认同一路径，未验证不同目录里的同名文件。 | [单批 JSON](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-duplicate-batch.json) · [两次拖入 JSON](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-duplicate-separate.json) |
+| 目录、图片与二进制 | 拖入 `count/` 后显示单张带「文件夹」副标题的卡片，没有展开成子项。有效 32×20 PNG 显示为图片预览卡片，`.bin` 任意字节文件显示为普通文件卡片。无提示或 alert。没有检查目录或图片的发送／材料化行为。 | [目录截图](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-directory-drop1.png) · [有效 PNG 截图](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-png-drop1.png) · [二进制截图](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-binary-drop1.png) |
+| 拖放数量采样 | 同一批本机小文本 fixture 拖放 8 个和 9 个，分别产生 8 张和 9 张卡片，无提示。排除该路径的固定 8 项上限，但不是精确最大值；不替代先前原生选择器 9 选 8 的实测，因为输入路径不同。 | [8 项 JSON](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-count-8.json) · [9 项 JSON](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-count-9.json) |
+| 异常 PNG fixture | 文件 checksum 无效仍出现空白图片卡片，DOM 暴露 1×1 图片；没有 toast／alert。仅为损坏 fixture 的观察，不推断其它图片解码错误、可发送性或具体降级策略。 | [截图](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-malformed-png-drop1.png) · [JSON](../../build/replica/composer-exploration-pass4-20261122/attachments/qa-cdp-confirmed-malformed-png.json) |
+
+附件初测的通用 selector 漏掉了图片和目录，故不沿用那次的总数断言。后续通过移除标签、各类 surface、图片元素和截图重新核对；所有确认批次后编辑器为空、附件和 surface 计数为零。最终 viewport 为 2554×1317、DPR 1、浅色。早期错误的 1×1 PNG 不用于有效图片结论；确认过的损坏 fixture 结果另列如上。
+
+发送链路仍待原版实测。现有 Harness 组件／替身连接测试可以观察状态与调用，但不能证明原版的请求、流式回包、停止或失败恢复。未确认原版接入可控本地响应，不在当前配置下试发。
+
+## Composer 区域探索 pass 5（HARNESS-79）
+
+日期：2026-11-22。继续只做原版界面观察，不改 Compose 或 provider settings。
+
+| 场景 | 结果 | 本机证据（`build/`，不随 Git 分发） |
+| --- | --- | --- |
+| IME 回车 | 在确认仍有活跃 composition 后才按一次 Return；`keydown` 的 `isComposing=true`，随后 `compositionend` 提交的是字面 `nihao`，未转成中文候选、未插入换行，文字仍留在编辑器，未发送。清除后复核编辑器为空、附件为零、发送按钮 `aria-disabled=true`。这只记录当时回车收尾结果，不能证明候选列表中回车选中的行为。 | [结果与观测边界 JSON](../../build/replica/composer-exploration-pass5-20261122/ime-enter-result.json) · [按回车后 Composer 截图](../../build/replica/composer-exploration-pass5-20261122/ime-enter-confirmed.png) |
+| hy4flash 模型发送 | 用户允许以 hy4flash 测试；但项目默认 Harness `settings.yaml` 未找到该 model route，现有原版 Codex CDP 页也未显示此模型。未读取 credential 文件、未改 provider 配置、未发送请求。完整窗口的发送／流式／停止／失败恢复仍待 hy4flash 在本机 Harness 现有配置中可用后再测。 | 当前环境检查；没有发送证据 |
+
+一次未激活目标应用的 guarded 探测在按 Return 前中止，并留下重复的事件监听器；成功采样 JSON 的重复事件已在摘要证据中合并，不把重复监听计作重复输入。原版 Codex 被短暂置前以便实际按键，测试后恢复原先的 Claude 前景。视口仍为浅色、2554×1317、DPR 1。
+
+## Composer 区域探索 pass 6（HARNESS-79）
+
+日期：2026-11-22。启动完整 `jvm-app` 使用独立 `/tmp` build dir 和本机 Harness 配置；没有改 Compose 源码。本机 `~/.harness/settings.yaml` 在先前步骤中新增 `workbuddy/hy4flash-free` route（`maxTokens: 512`、仅文本、支持及默认 reasoning 标记为 `high`），保留 provider 的默认模型 `auto/gpt-6.1-sol`。凭据值未读取或记录。
+
+| 场景 | 结果 | 本机证据（`build/`，不随 Git 分发） |
+| --- | --- | --- |
+| route 与模型菜单 | 配置 route 可读取本机 `http://127.0.0.1:3425/v1` 的模型目录；Harness 模型菜单显示 `Hy4 flash`，选择后 Composer 仍显示所选 `Hy4 flash`。没有发送 prompt，故“目录有模型／UI 可选”不代表已经成功连接生成端点。 | [Harness 初始界面](../../build/replica/composer-exploration-pass5-20261122/harness-screen.png) · [模型菜单](../../build/replica/composer-exploration-pass5-20261122/harness-model-menu.png) · [模型已选](../../build/replica/composer-exploration-pass5-20261122/harness-hy4flash-selected.png) |
+| reasoning 选择 | 静态链路核对确认本机 YAML 被 codec 解析为 `Supported([high], default=high)`；没有持久化 discovered catalog 覆盖该档位。`KoogModelCatalog` 将 `high` 放入 reasoning efforts，桌面设置读取和 `ProviderModel` 映射保留该列表，Composer 将它作为唯一可选档位。初始显示「默认」的原因另有其处：`DesktopProviderModel`／`ProviderModel` 没有 default-effort 字段，故 `defaultReasoningEffort: high` 未传到 Composer 的选中状态，后者从 `null` 开始。复测中，macOS hit-test 命中 enabled 的 `AXSlider`（范围 `0..1`，无 action names）；`AXIncrement`、`AXPress` 和设置 `AXValue=1` 均返回成功，但读回仍为 `0`，截图仍显示「默认」。随后对滑块右端执行一次系统指针点击，界面更新为「高」，模型仍为 Hy4 flash。结论：实际控件可选 high；AX action / value bridge 未能驱动或读回 Compose 状态，尚未定位其根因。没有发送请求。 | [配置后 Composer](../../build/replica/composer-exploration-pass5-20261122/harness-hy4flash-configured.png) · [reasoning 菜单](../../build/replica/composer-exploration-pass5-20261122/harness-hy4flash-effort-menu.png) · [指针点击后显示 high](../../build/replica/composer-exploration-pass6-20261122/hy4-high-selected.png) |
+| 发送／停止／失败恢复 | 未发送任何模型请求；没有收到流式响应，也没有触发停止或恢复路径。 | 没有请求证据；上述界面截图证明的是选择状态，不是生成链路 |
+
+测试 Harness 窗口已关闭；Amper 退出时报告清理超时，但随后核对确认本轮 jvm-app 与 Hot Reload 相关进程均已停止，Claude 已恢复前景。Compose Hot Reload MCP 未连接。原版 Codex 的 IME 结果仍仅限 pass 5 所记；本 pass 不改变该结论。无模型请求。
+
+档位诊断的定向 JVM 测试：`ComposerPresentationTest` 9/9、`KoogModelCatalogTest` 6/6、`ComposerEffortIntentInteractionTest` 1/1 通过。最后一项仍未覆盖把唯一显式档位 `high` 点选出来；该行为已在 pass 6 完整窗口中由指针操作确认，见上方截图。
+
 ## 下一轮建议顺序与证据要求
 
 先做 P0-1 输入和发送快捷键，再做 P0-2 发送／停止／错误恢复。这两组优先防止误发、重复提交和丢草稿。随后验证权限、附件和焦点；主题及细分能力边界放后。每批只取一组，不并行扩展成整个 Composer 改造。
@@ -138,3 +237,14 @@ r5 曾使用隔离 `/tmp` home、合成 fixture 和无效本机端点启动完�
 随后尝试完整 `jvm-app` 附件手动验收：应用启动及截图成功，但原生控制工具无法连接 Java 窗口，输入尝试也未生效；选择器打开／取消、文本选择／移除、超限提示及草稿保留均保持“未验证”。单次选择超过 8 个文件可能被选择器静默截断，目前仅为源码疑点。见 [手动验收阻塞记录](composer-attachments-manual.md)。未修改界面或编译配置。
 
 后续通过 Compose MCP、现有 JVM 指针和按 PID 操作的原生输入恢复完整应用控制，手动完成原生选择器打开／取消、文本选择／移除，以及大小和累计数量超限后的草稿／附件保留。超限提示在加号悬停时显示；默认状态仅禁用发送。单次选 9 个静默截成 8 个已运行时确认，1000×680 下多附件显示溢出也已记录。详见 [控制恢复与实测](composer-attachments-manual.md#控制恢复与完整应用实测)。测试应用正常关闭，1178 项源码／构建输入散列无变化；原版采集、组件导出及离线比较未在本轮运行，自动循环未开启，不能据此宣称与原版完全一致。
+
+## 已采集差异对齐（HARNESS-81 / HARNESS-82）
+
+2026-11-22 起跳过剩余未探索清单，仅对已有原版证据的差异做实现对齐。已收口的模型／推理菜单与 Hy4Flash 无障碍问题不改。
+
+| 项目 | 实现与验证 | 证据边界 |
+| --- | --- | --- |
+| HARNESS-81：文档附件卡片与窄窗滚动 | 编辑器上方采用单行横向滚动；卡片 160×122 dp、圆角 10 dp，文件名区域 124 dp，使用 12 sp／16 sp 单行省略。移除按钮在悬停和键盘聚焦时可见；触摸时首次点按卡片主体任意位置只显示移除按钮，第二次点按已显示的按钮才移除附件；横向滑动不会显示按钮，仍可滚动。JVM 测试验证 232／287 dp 两档下 Composer 高度均增加 130 dp，滚动后末张卡的 160 dp 全宽可见。 | 原版参考见 pass 3。测试检查 Compose 卡片局部取样与控件 alpha，不是同屏像素对比；未实现原版文件内容预览。附件数不设固定上限；选择时限制合并后的元数据，提交时限制材料化后的累计字节和字符。 |
+| HARNESS-82：权限面板默认态几何 | 宽度 298 dp，标题 290×26 dp，选项目标高度 42.5 dp。DPR 1 下按行边界累计取整，避免四行分别向上取整；面板高度测试按 1 CSS px 容差对比原版 204.25 px。 | 原版参考见 pass 2。未改权限选项或交互语义；本次没有验证原版 hover／暗色。 |
+
+[附件卡片交互测试](../../apps/shared/test@jvm/im/hikaru/harness/client/app/ComposerAttachmentReplicaInteractionTest.kt)与[权限面板几何测试](../../apps/shared/test@jvm/im/hikaru/harness/client/app/ComposerPermissionPopupGeometryTest.kt)合计 5/5 通过，另有 6/6 项附件控制器和材料化测试通过。本轮没有重采集原版、运行严格离线像素比较或重启完整应用；没有发送模型请求。

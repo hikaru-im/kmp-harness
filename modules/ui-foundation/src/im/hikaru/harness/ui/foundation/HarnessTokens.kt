@@ -319,7 +319,8 @@ public object HarnessTokens {
         public val PopupWidth: Dp = 280.dp
         /** Live model picker: 254 wide, radius 20, 4 inset, opening 9px above the trigger. */
         public val ModelPopupWidth: Dp = 254.dp
-        public val PermissionPopupWidth: Dp = 320.dp
+        /** Live Codex permission popup width, measured at 298px including its 4px inset. */
+        public val PermissionPopupWidth: Dp = 298.dp
         /**
          * Live model menu ceiling. `_ModelList` caps its scroll area at
          * `min(316px, content-available-height - 4px)` and the panel adds its 4px top inset, so the
@@ -327,7 +328,7 @@ public object HarnessTokens {
          */
         public val PopupMaxHeight: Dp = 320.dp
         public val ModelListMaxHeight: Dp = 316.dp
-        /** Live permission popup: 320 wide, radius 20, 4 inset; rows are 312×42.6 at radius 15. */
+        /** Live permission popup: 298 wide, radius 20, 4 inset; rows are 290×42.6 at radius 15. */
         public val PopupRadius: Dp = 20.dp
         public val PopupContainerInset: Dp = 4.dp
         public val PopupItemInsetX: Dp = 8.dp

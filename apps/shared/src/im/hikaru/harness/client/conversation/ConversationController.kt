@@ -292,14 +292,21 @@ public class ConversationController(
     public fun addAttachments(items: List<ComposerAttachment>) {
         check(!closed)
         if (items.isEmpty()) return
-        val current = state.value.attachments
-        val merged = (current + items).distinctBy { it.path }
-        if (merged.size > ComposerAttachmentLimits.MaxFiles) {
-            mutableState.value = state.value.copy(attachmentError = "附件数量超过限制")
-            return
+        val current = state.value
+        val merged = ArrayList(current.attachments)
+        val paths = current.attachments.mapTo(HashSet()) { it.path }
+        var metadataCharacters = current.attachments.sumOf(::composerAttachmentMetadataCharacterCost)
+        for (attachment in items) {
+            if (!paths.add(attachment.path)) continue
+            metadataCharacters += composerAttachmentMetadataCharacterCost(attachment)
+            if (metadataCharacters > ComposerAttachmentLimits.MaxTotalCharacters) {
+                mutableState.value = current.copy(attachmentError = ComposerAttachmentBudgetError)
+                return
+            }
+            merged.add(attachment)
         }
-        attachments[state.value.selectedSessionId] = merged
-        mutableState.value = state.value.copy(attachments = merged, attachmentError = null)
+        attachments[current.selectedSessionId] = merged
+        mutableState.value = current.copy(attachments = merged, attachmentError = null)
     }
 
     public fun removeAttachment(id: String) {
@@ -612,7 +619,7 @@ public class ConversationController(
             var phase = if (initial.selected == null) ConversationErrorKind.Create else ConversationErrorKind.Prompt
             try {
                 val promptDraft = try {
-                    formatComposerPrompt(draft, materializeComposerAttachments(attachmentSnapshot, attachmentReader))
+                    formatComposerPrompt(draft, attachmentSnapshot, attachmentReader)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -956,7 +963,7 @@ public class ConversationController(
         val current = state.value
         if (current.history.any { it.id == message.id }) return
         val settled = snapshotMessage(message).let {
-            if (it.timestampMillis == null) it.copy(timestampMillis = System.currentTimeMillis()) else it
+            if (it.timestampMillis == null) it.copy(timestampMillis = kotlin.time.Clock.System.now().toEpochMilliseconds()) else it
         }
         mutableState.value = current.copy(
             history = current.history + settled,

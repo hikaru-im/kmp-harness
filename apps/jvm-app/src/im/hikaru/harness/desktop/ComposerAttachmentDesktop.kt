@@ -29,7 +29,7 @@ public fun chooseComposerAttachments(): List<ComposerAttachment> {
                 sizeBytes = size,
             )
         }.getOrNull()
-    }.distinctBy { it.path }.take(ComposerAttachmentLimits.MaxFiles)
+    }.distinctBy { it.path }
 }
 
 /** Reads only bounded UTF-8 regular files on the same Desktop host as the agent. */
@@ -39,7 +39,9 @@ public object DesktopComposerAttachmentReader : ComposerAttachmentReader {
         require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) { "文件不可读：${attachment.name}" }
         val size = Files.size(path)
         require(size <= ComposerAttachmentLimits.MaxBytesPerFile) { "文件 ${attachment.name} 超过大小限制" }
-        val bytes = Files.readAllBytes(path)
+        val maxBytes = ComposerAttachmentLimits.MaxBytesPerFile.toInt()
+        val bytes = Files.newInputStream(path).use { it.readNBytes(maxBytes + 1) }
+        require(bytes.size <= maxBytes) { "文件 ${attachment.name} 超过大小限制" }
         val decoder = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)

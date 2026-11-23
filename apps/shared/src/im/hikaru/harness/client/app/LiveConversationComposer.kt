@@ -119,7 +119,14 @@ public fun LiveConversationComposer(
             shape = RoundedCornerShape(HarnessTokens.Composer.Radius),
             border = BorderStroke(HarnessTokens.Composer.BorderWidth, ConversationAppearance.composerGlow),
         ) {
-            Column(Modifier.padding(top = HarnessTokens.Composer.PaddingTop, bottom = HarnessTokens.Composer.PaddingBottom),
+            // Keep the 130dp attachment strip separate from the editor/footer spacing.
+            val attachmentTopInset = if (attachments.isEmpty()) 0.dp else 8.dp
+            Column(Modifier.padding(top = attachmentTopInset)) {
+            if (attachments.isNotEmpty()) {
+                key(hostId, identity, sessionId) { ComposerAttachmentStrip(attachments, onRemoveAttachment) }
+            }
+            Column(Modifier.padding(top = HarnessTokens.Composer.PaddingTop - attachmentTopInset,
+                bottom = HarnessTokens.Composer.PaddingBottom),
                 verticalArrangement = Arrangement.spacedBy(HarnessTokens.Composer.SectionGap)) {
                 if (state.editing != null) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Composer.PaddingX),
@@ -200,12 +207,12 @@ public fun LiveConversationComposer(
                     permission, onPermissionSelect, draftEmpty = editor.text.isBlank(),
                     selectedReasoning = selectedReasoning, onManageModels = onManageModels,
                     submitShortcut = submitShortcut,
-                    attachments = attachments, onAddAttachment = onAddAttachment,
-                    onRemoveAttachment = onRemoveAttachment, addMenuWidth = addMenuWidth, addMenuTopPx = addMenuTopPx,
+                    onAddAttachment = onAddAttachment, addMenuWidth = addMenuWidth, addMenuTopPx = addMenuTopPx,
                     onAddMenuEscape = { editorFocusRequester.requestFocus() }, isHomeComposer = isHomeComposer,
                     // Codex never prints the blocked reason above the composer: it is the submit
                     // button's tooltip, and clicking the dimmed button opens `BlockedSubmitDialog`.
                     submitBlockedReason = submitUnavailableReason)
+            }
             }
         }
         }

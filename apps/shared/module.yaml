@@ -38,6 +38,10 @@ dependencies@ios:
 test-dependencies:
   - io.ktor:ktor-client-mock:3.5.1
 
+test-dependencies@jvm:
+  - org.jetbrains.compose.ui:ui-test:1.12.1
+  - $compose.desktop.currentOs
+
 settings:
   compose:
     enabled: true

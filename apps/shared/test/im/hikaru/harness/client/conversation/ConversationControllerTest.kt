@@ -9,12 +9,99 @@ import im.hikaru.harness.client.account.MemberIdentity
 import im.hikaru.harness.client.connection.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import kotlinx.serialization.json.*
 import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationControllerTest {
+    @Test
+    fun addAttachmentsKeepsAllUniqueFilesWithoutACountLimit() = runTest {
+        val controller = ConversationController(backgroundScope)
+        val attachments = (0 until 32).map { index ->
+            ComposerAttachment(index.toString(), "/tmp/$index.txt", "$index.txt", 1)
+        }
+
+        controller.addAttachments(attachments)
+
+        assertEquals(attachments, controller.state.value.attachments)
+        assertNull(controller.state.value.attachmentError)
+        controller.close()
+    }
+
+    @Test
+    fun addAttachmentsRejectsOverBudgetMergedMetadataAtomically() = runTest {
+        val controller = ConversationController(backgroundScope)
+        val limit = ComposerAttachmentLimits.MaxTotalCharacters
+        val existing = ComposerAttachment("existing", "/tmp/existing", "&".repeat(limit / 8), 1)
+        val additional = ComposerAttachment("additional", "/tmp/additional", "additional.txt", 1)
+        val large = ComposerAttachment("large", "/tmp/large", "&".repeat(limit / 8), 1)
+        controller.updateDraft("keep this draft")
+        controller.addAttachments(listOf(existing))
+        val before = controller.state.value
+        assertEquals(listOf(existing), before.attachments)
+        assertNull(before.attachmentError)
+
+        controller.addAttachments(listOf(additional, large))
+
+        assertEquals(before.copy(attachmentError = ComposerAttachmentBudgetError), controller.state.value)
+        controller.addAttachments(listOf(additional))
+        assertEquals(before.copy(attachments = listOf(existing, additional)), controller.state.value)
+        controller.close()
+    }
+
+    @Test
+    fun aggregateAttachmentRejectionPreservesDraftAndAttachments() = runTest {
+        val operations = FakeOperations()
+        val attachments = listOf(
+            ComposerAttachment("first", "/tmp/first", "first.txt", 512 * 1024L),
+            ComposerAttachment("second", "/tmp/second", "second.txt", 512 * 1024L),
+            ComposerAttachment("third", "/tmp/third", "third.txt", 512 * 1024L),
+            ComposerAttachment("fourth", "/tmp/fourth", "fourth.txt", 512 * 1024L),
+            ComposerAttachment("fifth", "/tmp/fifth", "fifth.txt", 512 * 1024L),
+        )
+        val controller = ConversationController(backgroundScope, operations, attachmentReader = object : ComposerAttachmentReader {
+            override suspend fun read(attachment: ComposerAttachment) = "x"
+        })
+        controller.bind(operations.connection, HOST, CompletionCapability.LocalIdle)
+        runCurrent()
+        controller.updateDraft("keep this draft")
+        controller.addAttachments(attachments)
+
+        assertNotNull(controller.submit()).join()
+        withTimeout(5_000) { controller.state.first { it.attachmentError != null } }
+
+        assertEquals("keep this draft", controller.state.value.draft)
+        assertEquals(attachments, controller.state.value.attachments)
+        assertNotNull(controller.state.value.attachmentError)
+        assertEquals(0, operations.createCalls)
+        controller.close()
+    }
+
+    @Test
+    fun overCharacterLimitDraftIsRejectedBeforeReadingAttachments() = runTest {
+        val operations = FakeOperations()
+        val controller = ConversationController(backgroundScope, operations, attachmentReader = object : ComposerAttachmentReader {
+            override suspend fun read(attachment: ComposerAttachment): String = fail("Attachment must not be read")
+        })
+        controller.bind(operations.connection, HOST, CompletionCapability.LocalIdle)
+        runCurrent()
+        val draft = "x".repeat(ComposerAttachmentLimits.MaxTotalCharacters + 1)
+        val attachments = listOf(ComposerAttachment("file", "/tmp/file", "file.txt", 1))
+        controller.updateDraft(draft)
+        controller.addAttachments(attachments)
+
+        assertNotNull(controller.submit()).join()
+
+        assertEquals(ComposerAttachmentBudgetError, controller.state.value.attachmentError)
+        assertEquals(ConversationAction.Idle, controller.state.value.action)
+        assertTrue(controller.state.value.draft == draft, "the rejected draft must be retained")
+        assertEquals(attachments, controller.state.value.attachments)
+        assertEquals(0, operations.createCalls)
+        controller.close()
+    }
+
     @Test
     fun switchingConversationKeepsCommittedReadRevisionForTheNextManagementCommand() = runTest {
         var stored = SUMMARY.copy(lastEventSeq = 8, unread = true, managementAvailable = true)

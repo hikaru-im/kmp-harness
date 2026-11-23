@@ -3,13 +3,17 @@ package im.hikaru.harness.client.app
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,6 +34,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextDecoration
@@ -113,9 +118,7 @@ internal fun ConversationComposerToolbar(
      * never prints this as a standing line above the composer.
      */
     submitBlockedReason: String? = null,
-    attachments: List<ComposerAttachment> = emptyList(),
     onAddAttachment: (() -> Unit)? = null,
-    onRemoveAttachment: (String) -> Unit = {},
     addMenuWidth: Dp = 280.dp,
     addMenuTopPx: Float? = null,
     onAddMenuEscape: () -> Unit = {},
@@ -218,12 +221,18 @@ internal fun ConversationComposerToolbar(
                             textDecoration = TextDecoration.Underline))
                 }
             }
-            ComposerPermission.entries.forEach { option ->
+            val density = LocalDensity.current
+            ComposerPermission.entries.forEachIndexed { index, option ->
+                // Round row boundaries, not each row, to preserve the total fractional height.
+                val itemHeight = with(density) {
+                    val row = HarnessTokens.Composer.PermissionItemHeight.toPx()
+                    (((index + 1) * row).roundToInt() - (index * row).roundToInt()).toDp()
+                }
                 val tint = if (option == ComposerPermission.FullAccess) HarnessTokens.Composer.FullAccessColor
                     else ConversationAppearance.ink
                 HarnessComposerChoice(option.label, option.description, permission == option,
                     onClick = { onPermissionSelect(option); close() },
-                    modifier = Modifier.height(HarnessTokens.Composer.PermissionItemHeight),
+                    modifier = Modifier.height(itemHeight),
                     tint = tint,
                     descriptionTint = if (option == ComposerPermission.FullAccess) tint else ConversationAppearance.tertiary,
                     artwork = { ConversationIcon(option.glyph(), tint, 18.dp) },
@@ -401,6 +410,149 @@ internal fun ConversationComposerToolbar(
                     variant = HarnessButtonVariant.Primary, size = HarnessControlSize.Compact)
             }
         }
+    }
+}
+
+@Composable
+private fun ModelListScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
+    val thumbColor = ConversationAppearance.scrollbar
+    Box(modifier) {
+        if (scroll.maxValue > 0 && scroll.viewportSize > 0) {
+            Canvas(Modifier.align(Alignment.CenterEnd).width(11.dp).fillMaxHeight().padding(vertical = 4.dp)
+                .semantics { testTag = "live-composer-model-scrollbar" }
+                .pointerInput(scroll) {
+                    detectTapGestures { position ->
+                        val thumb = (size.height.toFloat() * scroll.viewportSize /
+                            (scroll.viewportSize + scroll.maxValue)).coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height.toFloat())
+                        val travel = size.height - thumb
+                        if (travel > 0f) scroll.dispatchRawDelta(
+                            ((position.y - thumb / 2) / travel).coerceIn(0f, 1f) * scroll.maxValue - scroll.value)
+                    }
+                }
+                .pointerInput(scroll) {
+                    detectVerticalDragGestures { change, delta ->
+                        val thumb = (size.height.toFloat() * scroll.viewportSize /
+                            (scroll.viewportSize + scroll.maxValue)).coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height.toFloat())
+                        val travel = size.height - thumb
+                        if (travel > 0f) scroll.dispatchRawDelta(delta / travel * scroll.maxValue)
+                        change.consume()
+                    }
+                }) {
+                val thumb = (size.height * scroll.viewportSize / (scroll.viewportSize + scroll.maxValue))
+                    .coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height)
+                val top = (size.height - thumb) * scroll.value / scroll.maxValue
+                val width = 6.dp.toPx()
+                drawRoundRect(thumbColor, Offset((size.width - width) / 2, top), Size(width, thumb), CornerRadius(width / 2))
+            }
+        }
+    }
+}
+
+/** Footer trigger: model name in ink, strength in tertiary, then the 16px disclosure chevron. */
+@Composable
+internal fun ComposerAttachmentStrip(attachments: List<ComposerAttachment>, onRemove: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .semantics { testTag = "live-composer-attachments" }
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = HarnessTokens.Composer.PaddingX),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        attachments.forEach { attachment -> key(attachment.id) { ComposerAttachmentCard(attachment, onRemove) } }
+    }
+}
+
+@Composable
+private fun ComposerAttachmentCard(attachment: ComposerAttachment, onRemove: (String) -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val removeInteractions = remember { MutableInteractionSource() }
+    val removeFocused by removeInteractions.collectIsFocusedAsState()
+    var removeRevealedByTouch by remember { mutableStateOf(false) }
+    val removeVisible = hovered || removeFocused || removeRevealedByTouch
+    val dark = ConversationAppearance.dark
+    val ink = if (dark) ConversationAppearance.ink else Color(0xFF1A1C1F)
+    val shape = RoundedCornerShape(10.dp)
+    val accent = Color(0xFF147EFC)
+    Box(
+        Modifier.size(width = 160.dp, height = 122.dp)
+            .clip(shape)
+            .background(if (dark) ConversationAppearance.popup else if (hovered) Color(0xFFDADADA) else Color(0xFFEDEDED))
+            .hoverable(interactions)
+            .pointerInput(removeVisible) {
+                if (!removeVisible) detectTapGestures { removeRevealedByTouch = true }
+            }
+            .semantics { testTag = "live-composer-attachment-${attachment.id}" },
+    ) {
+        Box(Modifier.matchParentSize().padding(1.dp)
+            .background(if (dark) ConversationAppearance.composer else if (hovered) Color(0xFFF4F4F4) else Color.White,
+                RoundedCornerShape(9.dp)))
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 8.dp, end = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Canvas(Modifier.size(14.dp)) {
+                val stroke = 1.25.dp.toPx()
+                val left = 1.dp.toPx()
+                val top = 1.dp.toPx()
+                val bodyWidth = 9.dp.toPx()
+                val bodyHeight = 12.dp.toPx()
+                drawRoundRect(accent, Offset(left, top), Size(bodyWidth, bodyHeight),
+                    CornerRadius(1.dp.toPx()), style = Stroke(stroke))
+                drawLine(accent, Offset(left + 6.dp.toPx(), top), Offset(left + 6.dp.toPx(), top + 5.dp.toPx()), stroke)
+                drawLine(accent, Offset(left + 6.dp.toPx(), top + 5.dp.toPx()), Offset(left + bodyWidth, top + 5.dp.toPx()), stroke)
+                drawLine(accent, Offset(left + 2.dp.toPx(), top + 8.dp.toPx()), Offset(left + 6.dp.toPx(), top + 8.dp.toPx()), stroke)
+            }
+            HarnessText(attachment.name, Modifier.weight(1f).semantics {
+                testTag = "live-composer-attachment-name-${attachment.id}"
+            }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = ink, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp))
+        }
+        Box(
+            Modifier.align(Alignment.TopEnd).padding(4.dp).size(24.dp)
+                .alpha(if (removeVisible) 1f else 0f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(ink.copy(alpha = 0.78f))
+                .then(if (removeFocused) Modifier.border(2.dp, Color(0xFF147EFC), RoundedCornerShape(12.dp)) else Modifier)
+                .clickable(interactionSource = removeInteractions, indication = null, role = Role.Button,
+                    onClickLabel = "移除附件 ${attachment.name}") {
+                    if (removeVisible) onRemove(attachment.id) else removeRevealedByTouch = true
+                }
+                .semantics {
+                    testTag = "live-composer-attachment-remove-${attachment.id}"
+                    contentDescription = "移除附件 ${attachment.name}"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            ConversationIcon(ConversationGlyph.CrossLarge, Color.White, 12.dp)
+        }
+    }
+}
+
+@Composable
+private fun composerModelRowTextStyle() = MaterialTheme.typography.bodyMedium.copy(
+    fontSize = HarnessTokens.Composer.LabelSize, lineHeight = HarnessTokens.Composer.LabelLineHeight,
+)
+
+@Composable
+private fun ComposerModelRow(choice: ConversationModelChoice, height: Dp, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val ink = if (ConversationAppearance.dark) ConversationAppearance.ink else Color(0xFF1A1C1F)
+    val highlight = ink.copy(alpha = if (ConversationAppearance.dark) 0.08f else 0.055f)
+    Row(Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(HarnessTokens.Composer.PopupItemRadius))
+        .background(if (hovered || focused) highlight else Color.Transparent)
+        .clickable(interactionSource = interactions, indication = null, enabled = enabled,
+            role = Role.RadioButton, onClick = onClick)
+        .semantics { testTag = "menu:${choice.menuKey()}"; this.selected = selected }
+        .padding(horizontal = HarnessTokens.Composer.PopupItemInsetX),
+        horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Composer.PopupItemGap),
+        verticalAlignment = Alignment.CenterVertically) {
+        HarnessText(choice.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            color = ink, style = composerModelRowTextStyle())
+        if (selected) ConversationIcon(ConversationGlyph.Check, ink.copy(alpha = 0.75f), 17.dp)
     }
 }
 
