@@ -9,5 +9,6 @@ dependencies:
 settings:
   compose:
     enabled: true
+    version: 1.12.1
   android:
     namespace: im.hikaru.harness

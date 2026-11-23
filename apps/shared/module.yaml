@@ -20,7 +20,7 @@ dependencies:
   - ../../contracts/harness-protocol
   - $compose.animation
   - $compose.foundation: exported
-  - org.jetbrains.compose.components:components-resources:1.11.1
+  - org.jetbrains.compose.components:components-resources:1.12.1
   - org.jetbrains.compose.material3:material3:1.11.0-alpha07: exported
   - org.jetbrains.androidx.navigation3:navigation3-ui:1.1.0-alpha01: exported
 
@@ -41,4 +41,4 @@ test-dependencies:
 settings:
   compose:
     enabled: true
-    version: 1.11.1
+    version: 1.12.1

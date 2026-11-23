@@ -7,4 +7,6 @@ dependencies:
   - io.ktor:ktor-client-darwin:3.5.1
 
 settings:
-  compose: enabled
+  compose:
+    enabled: true
+    version: 1.12.1
