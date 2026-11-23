@@ -26,7 +26,7 @@ Desktop Harness home 的优先级是显式 `--home`、`HARNESS_HOME`、`~/.harne
 配置目录，不再增加命名子目录或额外的配置选择项。启动器支持：
 
 ```bash
-./kotlin run -m jvm-app -- --home /path/to/harness-home \
+./kotlin run -m jvm-app --no-compose-hot-reload -- --home /path/to/harness-home \
   --patch /path/to/temporary.patch.yml
 ```
 

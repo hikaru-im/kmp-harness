@@ -32,7 +32,7 @@ try {
             Write-Host 'Desktop and frontend tools are ready. Database connectivity is checked separately.'
         }
         'desktop' {
-            & $wrapper run -m jvm-app -- --home (Join-Path $projectRoot '.local/harness')
+            & $wrapper run -m jvm-app --no-compose-hot-reload -- --home (Join-Path $projectRoot '.local/harness')
             if ($LASTEXITCODE -ne 0) { throw 'Desktop startup failed.' }
         }
         'ui' {

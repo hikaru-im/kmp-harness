@@ -44,6 +44,7 @@ internal object ConversationAppearance {
     val onPrimary: Color @Composable get() = Color.White
     /** Live effort readout in the model popup: `text-composer-primary` rgb(58,131,247) in dark as well. */
     val effort: Color @Composable get() = Color(0xFF3A83F7)
+    val effortReadout: Color @Composable get() = if (dark) effort else Color(0xFF0169CC)
     /** `data-maximum` repaints the effort readout with `--color-chart-purple` (dark accent #c8a4fb). */
     val effortMaximum: Color @Composable get() = if (dark) Color(0xFFC8A4FB) else Color(0xFF7E14D0)
     val codeBackground: Color @Composable get() = if (dark) Color(0xFF2B2B2B) else Color(0xFFF9F9F9)
@@ -54,7 +55,7 @@ internal object ConversationAppearance {
     val sliderTick: Color @Composable get() = if (dark) Color.White.copy(alpha = 0.25f) else Color(0xFF1A1C1F).copy(alpha = 0.25f)
     val scrollbar: Color @Composable get() = if (dark) Color.White.copy(alpha = 0.3f) else Color(0xFF1A1C1F).copy(alpha = 0.3f)
     /** Popup model name: `color(srgb 1 1 1 / 0.65)`. */
-    val popupModel: Color @Composable get() = if (dark) Color.White.copy(alpha = 0.65f) else Color(0xFF0D0D0D).copy(alpha = 0.65f)
+    val popupModel: Color @Composable get() = (if (dark) Color.White else Color(0xFF1A1C1F)).copy(alpha = 0.65f)
     /**
      * Composer rail strip above the home editor: measured rgb(40,40,40) in dark. Light mode was not
      * measured (the live app only runs dark here); #F4F4F4 is the neutral step above the white card.

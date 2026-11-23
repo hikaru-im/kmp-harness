@@ -985,7 +985,7 @@ public fun HarnessApp(
             selectedModel = effectiveNewModel,
             onManageModels = openModelManagement,
             onModelSelect = {
-                selectedNewReasoning = resolveComposerReasoning(it, effectiveNewReasoning)
+                selectedNewReasoning = selectComposerReasoning(effectiveNewModel, it, effectiveNewReasoning)
                 selectedNewModel = it
             },
             submitUnavailableReason = submitReason, submitBlocked = submitBlockedWithoutHint,
@@ -1274,7 +1274,7 @@ public fun HarnessApp(
             onManageModels = openModelManagement,
             onModelSelect = { chosen ->
                 if (bound && stillBound()) {
-                    val reasoning = resolveComposerReasoning(chosen, paneReasoning)
+                    val reasoning = selectComposerReasoning(paneModel, chosen, paneReasoning)
                     composerPreferences[sessionId] = preferences.copy(model = chosen, reasoning = reasoning,
                         effort = reasoning.effort?.value, modelConfigurationKnown = true)
                 }

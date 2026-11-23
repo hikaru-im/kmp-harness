@@ -90,13 +90,13 @@ echo "Launching jvm-app (size=$SIZE destination=$DEST theme=$THEME home=$HARNESS
 (
   cd "$ROOT"
   if [[ -n "$BUILD_OUTPUT" ]]; then
-    ./kotlin --build-output="$BUILD_OUTPUT" run -m jvm-app -- \
+    ./kotlin run --build-dir="$BUILD_OUTPUT" -m jvm-app --no-compose-hot-reload -- \
       --home "$HARNESS_TMP_HOME" \
       --window-size "$SIZE" \
       --destination "$DEST" \
       --theme "$THEME" ${ACCOUNT_MENU_ARGS[@]+"${ACCOUNT_MENU_ARGS[@]}"}
   else
-    ./kotlin run -m jvm-app -- \
+    ./kotlin run -m jvm-app --no-compose-hot-reload -- \
       --home "$HARNESS_TMP_HOME" \
       --window-size "$SIZE" \
       --destination "$DEST" \

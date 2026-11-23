@@ -83,7 +83,6 @@ private class MenuKeyRouter { var handler: ((KeyEvent) -> Boolean)? = null }
 private val LocalMenuKeyRouter = staticCompositionLocalOf<MenuKeyRouter?> { null }
 
 /** Reusable menu card: grouped actions, hover/click submenus, and arrow-key navigation. */
-@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 public fun HarnessMenuCard(
     entries: List<HarnessContextMenuEntry>,
@@ -143,9 +142,15 @@ public fun HarnessMenuCard(
                         Surface(color = if (active == index) HarnessTokens.Colors.SurfaceSelected else HarnessTokens.Colors.Surface,
                             shape = RectangleShape) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 28.dp)
-                                .onPointerEvent(PointerEventType.Enter) {
-                                    active = index
-                                    submenu = entry.id.takeIf { entry.enabled && entry.children.isNotEmpty() }
+                                .pointerInput(index, entry) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            if (awaitPointerEvent().type == PointerEventType.Enter) {
+                                                active = index
+                                                submenu = entry.id.takeIf { entry.enabled && entry.children.isNotEmpty() }
+                                            }
+                                        }
+                                    }
                                 }
                                 .clickable(enabled = entry.enabled, role = Role.Button) { active = index; activate(entry) }
                                 .semantics {

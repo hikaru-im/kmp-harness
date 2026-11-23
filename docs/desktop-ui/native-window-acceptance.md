@@ -1,5 +1,7 @@
 # Native window acceptance
 
+Composer 的当前专项验收见 [Composer 验收记录与后续清单](composer-acceptance.md)（2026-11-21）：模型／推理强度菜单已按现有结果收口，细小差异留档；输入、发送／停止、权限、附件等交互的后续优先级单独列出。下文保留各批次原生窗口采集方法和历史证据。
+
 Last updated: 2026-10-11 (batch AL added the plugin inventory page native captures; the
 real window capture method is the one introduced in batch C1.5B).
 
@@ -23,10 +25,10 @@ dark fails a unit test instead of only a screenshot.
 
 ```bash
 # Follow the macOS appearance (default)
-./kotlin run -m jvm-app -- --home <temp> --window-size 1440x900 --theme system
+./kotlin run -m jvm-app --no-compose-hot-reload -- --home <temp> --window-size 1440x900 --theme system
 
 # Pin a palette for a deterministic capture
-./kotlin run -m jvm-app -- --home <temp> --window-size 1440x900 --theme dark
+./kotlin run -m jvm-app --no-compose-hot-reload -- --home <temp> --window-size 1440x900 --theme dark
 ```
 
 ## Prerequisites
@@ -68,7 +70,7 @@ title strip. Verify dimensions with `file`.
 If automation is unavailable, run the app, focus its window, and capture interactively:
 
 ```bash
-./kotlin run -m jvm-app -- --home <temp> --window-size 1440x900 --theme dark
+./kotlin run -m jvm-app --no-compose-hot-reload -- --home <temp> --window-size 1440x900 --theme dark
 # Then, in another terminal:
 screencapture -w -o /tmp/harness-window.png   # select the window when prompted
 ```

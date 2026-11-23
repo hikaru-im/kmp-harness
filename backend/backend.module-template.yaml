@@ -1,4 +1,9 @@
 # Shared configuration for all JVM backend modules.
+repositories:
+  # Ehcache's disk store dependencies are published in Terracotta's repository.
+  - id: terracotta
+    url: https://repo.terracotta.org/maven2
+
 settings:
   internal:
     # WxJava pulls a legacy SAX provider through this dependency.
@@ -7,6 +12,9 @@ settings:
       # Alipay still declares the obsolete jdk15on line. Pay pins the jdk18on
       # artifacts explicitly, matching the existing migration decision.
       - org.bouncycastle:bcprov-jdk15on
+      # Toolchain 0.14.1 cannot resolve the Ehcache bundle's capabilities (KTC-5532).
+      # Framework supplies the same version's implementation modules for FastExcel.
+      - org.ehcache:ehcache
   springBoot: enabled
   kotlin:
     serialization: enabled

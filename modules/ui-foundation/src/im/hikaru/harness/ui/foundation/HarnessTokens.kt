@@ -337,7 +337,8 @@ public object HarnessTokens {
         /** Live permission rows are 312×42.5625, model-list rows 235×28.5625. A fixed height also
          *  keeps Material3's 48dp minimum interactive size from inflating them. */
         public val PermissionItemHeight: Dp = 42.5.dp
-        public val ModelItemHeight: Dp = 28.5.dp
+        public val ModelItemHeight: Dp = 28.5625.dp
+        public val ModelListHeaderHeight: Dp = 26.5625.dp
         /** Live row content gap between the 18px icon and the label column. */
         public val PopupItemGap: Dp = 6.dp
         public val PopupShadow: Dp = 16.dp
@@ -353,11 +354,13 @@ public object HarnessTokens {
         public val ModelChipRadius: Dp = 8.dp
         public val ModelChipInset: Dp = 32.dp
         public val ModelResetSize: Dp = 32.dp
-        /** Effort slider (live `_Container_xwb5v_1`): 32 slot, 24 track, 28 knob, 8 inset → 230 track. */
+        /** Effort slider (live `_Container_xwb5v_1`): 242×32 slot, 230×24 track, 28px knob. */
         public val EffortRowHeight: Dp = 32.dp
+        public val EffortRowInset: Dp = 2.dp
         public val EffortTrackHeight: Dp = 24.dp
         public val EffortKnobSize: Dp = 28.dp
-        public val EffortTrackInset: Dp = 8.dp
+        public val EffortHoveredKnobSize: Dp = 32.dp
+        public val EffortTrackInset: Dp = 6.dp
         /** Live `_Tick_xwb5v_40`: 4px dots, 30% white when reached and 25% otherwise. */
         public val EffortTickSize: Dp = 4.dp
         /**

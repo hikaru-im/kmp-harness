@@ -1,0 +1,53 @@
+{
+  "schema": "replica-selectors/v1",
+  "components": {
+    "composer-permissions-menu": {
+      "root": "div[role=menu]",
+      "parts": {
+        "header": ":scope > div:nth-child(1)",
+        "requestApproval": ":scope > div[role=menuitem]:nth-child(2)",
+        "assist": ":scope > div[role=menuitem]:nth-child(3)",
+        "fullAccess": ":scope > div[role=menuitem]:nth-child(4)",
+        "custom": ":scope > div[role=menuitem]:nth-child(5)"
+      },
+      "target": "requestApproval",
+      "states": [
+        "default",
+        "hover"
+      ],
+      "theme": "light",
+      "before": [
+        {
+          "type": "key",
+          "key": "Escape"
+        },
+        {
+          "type": "click",
+          "selector": "button[data-composer-navigation-target=\"permissions\"]"
+        }
+      ],
+      "after": [
+        {
+          "type": "key",
+          "key": "Escape"
+        }
+      ]
+    },
+    "composer-attachment-card": {
+      "root": ".composer-attachment-surface",
+      "parts": {
+        "surface": ":scope",
+        "fileName": ":scope span.truncate",
+        "remove": ":scope button[aria-label^=\"移除\"]"
+      },
+      "target": "surface",
+      "states": [
+        "default",
+        "hover"
+      ],
+      "theme": "light",
+      "before": [],
+      "after": []
+    }
+  }
+}

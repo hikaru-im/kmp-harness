@@ -253,7 +253,7 @@ private fun SemanticsNodeInteraction.assertDraft(text: String): SemanticsNodeInt
 @OptIn(ExperimentalTestApi::class)
 private fun ComposeUiTest.chooseLiveTestModel() {
     onNodeWithTag("live-composer-model").assertIsEnabled().performClick()
-    onNodeWithTag("live-composer-model-select").performClick()
+    // With no selected model, the trigger opens the model list directly.
     val item = "menu:conversation-model:${LIVE_PROVIDER.length}:$LIVE_PROVIDER:${LIVE_MODEL.length}:$LIVE_MODEL"
     // The catalogue loads asynchronously; an early click opens the menu before it has rows.
     waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag(item).fetchSemanticsNodes().isNotEmpty() }

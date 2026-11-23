@@ -6,11 +6,17 @@
       "args": [
         "serve",
         "--mcp"
-      ]
+      ],
+      "alwaysLoad": true
     },
     "kaneo": {
       "type": "http",
       "url": "https://kanban.remote.hikaru.im/api/mcp"
+    },
+    "compose-hot-reload": {
+      "type": "stdio",
+      "command": "sh",
+      "args": ["scripts/compose-hot-reload/serve.sh"]
     }
   }
 }

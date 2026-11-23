@@ -94,6 +94,29 @@ r5 曾使用隔离 `/tmp` home、合成 fixture 和无效本机端点启动完�
 | P2-2 | 布局、主题与 Composer 上方项目条 | 有短窗口、420／600／1440 宽度及双主题布局测试；本轮完整应用仅浅色 1000×680 | 长输入内部滚动、窄／矮窗口、深色、缩放后控件可达与弹层不裁切；欢迎页／线程底部差异；项目／工作位置／环境入口实际导航和取消后的草稿保持。其他页面的项目测试不等于这条入口已验收 |
 | 边界记录 | 听写、空输入语音按钮及加号菜单禁用功能 | 工具栏源码明确听写未接线，语音为空输入占位；加号的计划、绘图、插件等多项不可用 | 只核对禁用、焦点与提示是否真实，不把这些列为已完成语音／插件能力，也不借验收扩展实现范围 |
 
+## Composer 状态覆盖账本
+
+账本行按可复现的状态族组织；原子操作与边界条件见上方探索清单。每个关卡独立判断：`PASS` 仅表示该行该列已有证据；`DIFF-ACCEPTED` 必须保留差异与接受理由；`PENDING` 和 `BLOCKED` 不得算作完成。`N/A` 只用于有证据确认不适用或原版不存在的状态。构建产物可能被清理，结论与证据索引须同时保存在本文件或长期参考文档中。
+
+| ID | 状态族 | 原版采集 | Compose 证据 | 离线比较 | 完整窗口 | 汇总结论 | 关联任务 / 证据 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C-ADD-01 | 首页加号按钮与建议面板：默认、悬停、键盘打开/关闭 | PASS，HARNESS-78 实测 | PASS，组件导出与 40/40 组件回归 | PASS，strict 几何与像素报告 | N/A，HARNESS-78 限定组件范围 | CLOSED | HARNESS-78；本文件“首页加号建议面板”与 `build/replica/composer-add-h78-rVGQrQ/` |
+| C-MODEL-01 | 模型与推理强度菜单：选择过渡、重开、合成空等级 | PASS，浅色主题已实测；空等级标 synthetic | PASS，组件/交互回归 | DIFF-ACCEPTED，保留差异见上文 | PASS，24 份状态记录；限当前测试模型与浅色 | CLOSED，接受差异已记录 | 本文件“模型与推理强度菜单：本轮收口”及所列证据 |
+| C-INPUT-01 | 输入、换行、粘贴、Enter/Shift+Enter/⌘+Enter、真实 IME | PENDING；真实中文输入法候选路径未完成 | PASS，已有交互用例；仍需针对缺口补证 | PENDING | PENDING；语义文本替换不算 IME 验证 | OPEN | HARNESS-86；现有交互测试见下方入口 |
+| C-SEND-01 | 提交去重、发送中编辑/停止、成功/失败恢复、草稿与重试 | PENDING | PASS，controller 与交互回归覆盖部分路径 | PENDING | PENDING；需可控本地响应，不连接真实 provider | OPEN | HARNESS-87；[controller 排查记录](composer-controller-regression.md) |
+| C-PERM-01 | 权限弹层：默认/悬停/选中、重开、会话隔离及弹层切换 | PASS，默认几何及部分交互已采 | PENDING，当前对齐任务仍在处理中 | PENDING | PENDING | OPEN | HARNESS-82；本文件权限覆盖差异 |
+| C-ATTACH-01 | 附件选择/取消/移除/多选/超限/错误与草稿保留 | PENDING；原版场景仍未采集 | PASS，Harness 材料化和桌面读取测试；原生选择器有阻塞记录 | PENDING | BLOCKED，原生窗口交互仍未验证 | BLOCKED | HARNESS-81、HARNESS-85；[附件参考](composer-attachments-reference.md)、[手动阻塞记录](composer-attachments-manual.md) |
+| C-DRAFT-01 | 编辑重发、切会话/主机、断连重连时的草稿与偏好 | PENDING；需补对应原版路径 | PASS，已有 controller 与替身连接测试覆盖部分路径 | PENDING | PENDING | OPEN | HARNESS-79 探索记录；逐项按本账本补证 |
+| C-CAP-01 | 无模型、模型能力变化、忙碌及禁用项边界 | PENDING；合成能力和真实供应商能力分开记录 | PASS，显示/能力逻辑测试；合成态须保留标记 | PENDING | PENDING | OPEN | HARNESS-79 探索记录；已有模型菜单收口范围不重复开票 |
+| C-LAYOUT-01 | 首页/线程、窄矮窗口、深色主题、缩放与弹层裁切 | PENDING；现有原版基准仅覆盖部分环境 | PASS，已有多尺寸与双主题布局测试 | PENDING | PENDING；完整应用只核验过部分窗口条件 | OPEN | HARNESS-79 探索记录；见 [参考状态矩阵](reference/state-matrix.md) |
+
+### 新增任务
+
+以下两项已加入 Kaneo；其余缺口沿用已有任务 HARNESS-79、HARNESS-81、HARNESS-82、HARNESS-85，不另建平行任务：
+
+- **HARNESS-86 Composer P0-1：输入、IME 与提交快捷键验收**：完成原版采证、Compose 导出、离线比较和真实输入法/完整窗口核验；不连接真实 provider。
+- **HARNESS-87 Composer P0-2：发送、停止与错误恢复验收**：完成提交去重、停止与失败恢复路径的原版和 Harness 验收；使用可控本地响应。
+
 实现和测试入口：
 
 - [编辑器与快捷键](../../apps/shared/src/im/hikaru/harness/client/app/LiveConversationComposer.kt)、[工具栏与弹层](../../apps/shared/src/im/hikaru/harness/client/app/ConversationComposerToolbar.kt)、[显示及能力逻辑](../../apps/shared/src/im/hikaru/harness/client/app/ComposerPresentation.kt)

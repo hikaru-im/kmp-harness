@@ -17,10 +17,28 @@ public data class ConversationModelChoice(
     val reasoningCapabilities: im.hikaru.harness.client.settings.ModelReasoningCapabilities? = null,
 )
 
-/** One resolved value drives both the displayed effort and the request payload. */
+/** Validated request intent; presentation fallbacks must not be written into this value. */
 internal fun resolveComposerReasoning(model: ConversationModelChoice?, requested: ReasoningOptions): ReasoningOptions =
     if (model != null && reasoningOptionsError(requested, model.effectiveReasoningCapabilities()) == null) requested
     else ReasoningOptions()
+
+/** A known model with no effort choices still has a medium label in the reference picker. */
+internal fun ConversationModelChoice.hasEmptyReasoningEfforts(): Boolean = reasoningEfforts.none { it.isNotBlank() }
+
+internal fun composerDisplayEffort(model: ConversationModelChoice?, effort: String?): String? =
+    if (model?.hasEmptyReasoningEfforts() == true) "medium" else effort
+
+/** Only an explicit model switch can promote the empty model's display fallback to a legal intent. */
+internal fun selectComposerReasoning(
+    previous: ConversationModelChoice?, next: ConversationModelChoice, requested: ReasoningOptions,
+): ReasoningOptions {
+    if (previous?.hasEmptyReasoningEfforts() == true && requested.effort == null &&
+        (previous.providerId != next.providerId || previous.modelId != next.modelId)) {
+        val candidate = requested.copy(effort = ReasoningEffortId("medium"))
+        if ("medium" in next.allowedReasoningEfforts(requested)) return candidate
+    }
+    return resolveComposerReasoning(next, requested)
+}
 
 /** The effort shortcut must respect the same combination rules as the full editor. */
 internal fun ConversationModelChoice.allowedReasoningEfforts(options: ReasoningOptions?): List<String> =

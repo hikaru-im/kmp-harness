@@ -18,8 +18,9 @@ dependencies:
   - org.springframework.security:spring-security-config
   - org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3
   - jakarta.servlet:jakarta.servlet-api
-  - com.anji-plus:captcha:1.4.0
-  - com.anji-plus:captcha-spring-boot-starter:1.4.0
+  # Maven Central's captcha 1.4.0 JAR does not match its published checksum.
+  - com.anji-plus:captcha:2.0.0
+  - com.anji-plus:captcha-spring-boot-starter:2.0.0
   - me.zhyd.oauth:JustAuth:1.16.7
   - com.xkcoding.justauth:justauth-spring-boot-starter:1.4.0
   - com.github.binarywang:weixin-java-common:4.8.4-20260623.211820

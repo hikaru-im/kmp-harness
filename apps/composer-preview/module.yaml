@@ -1,0 +1,14 @@
+product: jvm/app
+
+dependencies:
+  - ../shared
+  - ../../modules/ui-foundation
+  - $compose.desktop.currentOs
+
+settings:
+  compose:
+    enabled: true
+    version: 1.12.1
+    experimental:
+      hotReload:
+        version: 1.2.0

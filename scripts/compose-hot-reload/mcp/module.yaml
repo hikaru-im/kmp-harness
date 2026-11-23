@@ -1,0 +1,11 @@
+product: jvm/app
+
+repositories:
+  - https://repo.maven.apache.org/maven2
+
+dependencies:
+  - org.jetbrains.compose.hot-reload:hot-reload-mcp:1.2.0: runtime-only
+
+settings:
+  jvm:
+    mainClass: org.jetbrains.compose.reload.mcp.ComposeHotReloadMcp

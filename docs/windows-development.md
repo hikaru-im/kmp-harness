@@ -8,13 +8,13 @@
 .\scripts\dev.ps1 desktop
 ```
 
-Kotlin wrapper 固定使用 Toolchain 0.11.1，自动准备自身运行时及各模块所需的 JDK。
+Kotlin wrapper 固定使用 Toolchain 0.14.1，自动准备自身运行时及各模块所需的 JDK。
 更新后的桌面端通过模块配置强制使用 JetBrains Runtime 25，由工具链自动下载；
 其他模块按各自配置选择 JDK。
 不要求全局 `java` 或 `kotlin` 命令。`.bat` 文件由 Git 保持 CRLF 换行。
-桌面端已完成构建，并在当前 Windows 环境打开 KMP Harness 窗口。
+桌面端曾在 Windows 上构建并打开 KMP Harness 窗口；0.14.1 的 Windows wrapper 尚未实机复测。
 脚本启动桌面端时使用 `.local/harness` 作为项目独立配置目录。
-直接执行 `.\kotlin.bat run -m jvm-app` 则沿用应用默认 home。
+直接执行 `.\kotlin.bat run -m jvm-app --no-compose-hot-reload` 则沿用应用默认 home，并禁用 Toolchain 的自动热重载。
 
 ## 管理后台
 
@@ -45,11 +45,13 @@ Pop-Location
 .\scripts\dev.ps1 build-backend
 ```
 
-当前后端构建受 `com.anji-plus:captcha:1.4.0` 阻塞：Maven Central 的 JAR
-实际 SHA-1 为 `9f2e7d0afe0f81792bf60f27281a830bac92fc21`，发布的 `.jar.sha1`
-却为 `8d4706e197f24e1d00523589ab0cc125855a51ba`，Kotlin 工具链最终报告缓存缺少 JAR。
-已从 `repo1.maven.org` 和 `repo.maven.apache.org` 分别下载验证，结果相同。
-需要在后续依赖修复中选择校验一致的版本或来源，再验证后端构建。
+为兼容 Toolchain 0.14.1 的依赖解析限制 [KTC-5532](https://youtrack.jetbrains.com/issue/KTC-5532)，
+后端用 `org.ehcache.modules:ehcache-impl:3.12.0` 替代 FastExcel 间接依赖的 Ehcache 聚合包。
+大 XLSX 导入继续使用磁盘缓存，其存储依赖从 Terracotta 官方 Maven 仓库下载。
+`framework` 的 Kafka 测试使用 mock，排除了同样触发该限制的 LZ4 编解码库。
+
+验证码库和 starter 使用 2.0.0。Maven Central 上 1.4.0 的验证码 JAR 与发布的
+SHA-1 不一致；升级后仍由工具链校验下载内容。
 
 已有服务器 PostgreSQL、Redis 时，无需启动本地数据库。
 连接信息保存在 Git 忽略的 `.local/backend.env.json`：

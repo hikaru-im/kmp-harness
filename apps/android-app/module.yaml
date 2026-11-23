@@ -12,3 +12,4 @@ settings:
     version: 1.12.1
   android:
     namespace: im.hikaru.harness
+    applicationId: im.hikaru.harness

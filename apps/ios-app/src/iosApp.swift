@@ -2,10 +2,10 @@ import SwiftUI
 import KotlinModules
 
 struct ComposeView: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> some UIViewController {
+    func makeUIViewController(context: UIViewControllerRepresentableContext<Self>) -> UIViewController {
         ViewControllerKt.ViewController()
     }
-    func updateUIViewController(_ uiViewController: UIViewControllerType, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIViewController, context: UIViewControllerRepresentableContext<Self>) {}
 }
 
 struct ContentView: View {

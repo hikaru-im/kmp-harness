@@ -856,19 +856,28 @@ class ConversationControllerTest {
     @Test
     fun editsDuringCreateAndLocalCompletionArePreserved() = runTest {
         val create = CompletableDeferred<SessionSummary>()
+        val createEntered = CompletableDeferred<Unit>()
         val idle = CompletableDeferred<Unit>()
+        val idleEntered = CompletableDeferred<Unit>()
         val operations = FakeOperations().apply {
-            createResult = { create.await() }
-            idleResult = { idle.await() }
+            createResult = {
+                createEntered.complete(Unit)
+                create.await()
+            }
+            idleResult = {
+                idleEntered.complete(Unit)
+                idle.await()
+            }
         }
         val controller = ConversationController(backgroundScope, operations)
         controller.bind(operations.connection, HOST, CompletionCapability.LocalIdle)
         controller.updateDraft("snapshot")
         val send = assertNotNull(controller.submit())
-        runCurrent()
+        // Attachment materialization uses Dispatchers.Default, outside the test scheduler.
+        createEntered.await()
         controller.updateDraft("during create")
         create.complete(SUMMARY)
-        runCurrent()
+        idleEntered.await()
         assertEquals(ConversationAction.WaitingForLocalIdle, controller.state.value.action)
         assertEquals(ConversationRunState.Running, controller.state.value.runState)
         assertEquals("during create", controller.state.value.draft)
@@ -962,13 +971,21 @@ class ConversationControllerTest {
     @Test
     fun stopAcknowledgementReleasesLocalWaitAndTheHostSettlesIdle() = runTest {
         val idle = CompletableDeferred<Unit>()
-        val operations = FakeOperations().apply { idleResult = { idle.await() } }
+        val idleEntered = CompletableDeferred<Unit>()
+        val operations = FakeOperations().apply {
+            idleResult = {
+                idleEntered.complete(Unit)
+                idle.await()
+            }
+        }
         val controller = ConversationController(backgroundScope, operations)
         controller.bind(operations.connection, HOST, CompletionCapability.LocalIdle)
         controller.select(SESSION)
         controller.updateDraft("run")
         val send = assertNotNull(controller.submit())
-        runCurrent()
+        idleEntered.await()
+        assertEquals(ConversationAction.WaitingForLocalIdle, controller.state.value.action)
+        assertTrue(controller.state.value.canCancel)
         assertNotNull(controller.cancel()).join()
         send.join()
         assertTrue(send.isCancelled)
@@ -976,6 +993,8 @@ class ConversationControllerTest {
         assertEquals(ConversationAction.Idle, controller.state.value.action)
         assertEquals(ConversationRunState.Idle, controller.state.value.runState)
         assertNotNull(controller.state.value.lastAcceptedReceipt)
+        assertEquals(listOf(SESSION), operations.cancelIds)
+        assertEquals(1, operations.awaitIdleCalls)
         controller.close()
     }
 

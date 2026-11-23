@@ -6,14 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +33,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -137,7 +140,8 @@ internal fun ConversationComposerToolbar(
     val selectedAvailable = choices.any { it.providerId == selectedModel?.providerId && it.modelId == selectedModel?.modelId }
     val canAdjust = canChoose && selectedAvailable && efforts.isNotEmpty() && onEffortSelect != null
     val modelLabel = selectedModel?.label ?: "选择模型"
-    val strength = effortLabel(selectedEffort)
+    val emptyEffortModel = selectedModel?.hasEmptyReasoningEfforts() == true
+    val strength = effortLabel(composerDisplayEffort(selectedModel, selectedEffort))
     val close = { popupStack = emptyList() }
     val back = { popupStack = popupStack.dropLast(1) }
     val focus = LocalFocusManager.current
@@ -151,28 +155,6 @@ internal fun ConversationComposerToolbar(
         }
     }
     LaunchedEffect(popup) { if (popup != ComposerPopup.Closed) first.requestFocus() }
-    if (attachments.isNotEmpty()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Composer.FooterPaddingX, vertical = 4.dp)
-                .semantics { testTag = "live-composer-attachments" },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            attachments.forEach { attachment ->
-                Row(
-                    Modifier.clip(RoundedCornerShape(percent = 50)).background(ConversationAppearance.popup)
-                        .clickable { onRemoveAttachment(attachment.id) }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .semantics { testTag = "live-composer-attachment-${attachment.id}" },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    HarnessText(attachment.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        color = ConversationAppearance.ink)
-                    ConversationIcon(ConversationGlyph.CrossLarge, ConversationAppearance.tertiary, 12.dp)
-                }
-            }
-        }
-    }
     // Live `_ComposerLayoutFooter`: `0 8px`, left cluster 5px apart, the model chip flush against the
     // dictation slot, then an 8px margin before the 28px primary disc.
     Row(Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Composer.FooterPaddingX)
@@ -191,7 +173,7 @@ internal fun ConversationComposerToolbar(
         HarnessPopover(expanded = popup == ComposerPopup.Permissions, onDismissRequest = close,
             onExpandedChange = { popupStack = if (it) listOf(ComposerPopup.Permissions) else emptyList() },
             side = HarnessPopoverSide.Top, popupWidth = HarnessTokens.Composer.PermissionPopupWidth,
-            // Live popup: 320 wide, radius 20, 4 inset, 0.5px 8.2% ring, `0 8px 16px -4px` shadow.
+            // Live popup: 298 wide, radius 20, 4 inset, 0.5px 8.2% ring, `0 8px 16px -4px` shadow.
             popupShape = HarnessTokens.Composer.PopupRadius,
             popupColor = ConversationAppearance.popup,
             popupBorder = ConversationAppearance.popupRing,
@@ -207,7 +189,9 @@ internal fun ConversationComposerToolbar(
                 tint = permissionChipTint(permission),
                 testTag = "live-composer-permissions") }) {
             // Live menu header: 26 high, `5px 8px`, 13/16 description ink, an underlined link at the right.
-            Row(Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(horizontal = 8.dp, vertical = 1.dp),
+            Row(Modifier.fillMaxWidth().height(HarnessTokens.Composer.PopupHeaderHeight)
+                .semantics { testTag = "live-composer-permission-header" }
+                .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 HarnessText("应如何批准 Codex 操作？", Modifier.weight(1f),
                     color = ConversationAppearance.tertiary,
@@ -244,7 +228,9 @@ internal fun ConversationComposerToolbar(
         HarnessPopover(expanded = popup == ComposerPopup.Reasoning || popup == ComposerPopup.Models,
             onDismissRequest = close,
             onExpandedChange = { open ->
-                popupStack = if (open) listOf(ComposerPopup.Reasoning) else emptyList()
+                popupStack = if (open) {
+                    listOf(if (efforts.isEmpty()) ComposerPopup.Models else ComposerPopup.Reasoning)
+                } else emptyList()
             },
             // Live Radix popper: `data-side="top"`, `data-align="end"` against the trigger, but the
             // rendered menu is centred on it — trigger 141.7 wide, menu 254 wide, centres 1.1 apart.
@@ -264,19 +250,20 @@ internal fun ConversationComposerToolbar(
                 end = if (popup == ComposerPopup.Models) 0.dp else HarnessTokens.Composer.PopupContainerInset,
                 bottom = if (popup == ComposerPopup.Models) 0.dp else HarnessTokens.Composer.PopupContainerInset,
             ).semantics { testTag = "live-composer-model-popup" },
-            anchor = { toggle -> ModelTriggerChip(modelLabel, strength, selectedModel != null && effortKnown && efforts.isNotEmpty(),
+            anchor = { toggle -> ModelTriggerChip(modelLabel, strength, selectedModel != null && effortKnown && (emptyEffortModel || efforts.isNotEmpty()),
                 tint = ConversationAppearance.tertiary,
-                // `composer.intelligenceDropdown.tooltip` 「选择模型」 and `.title` 「推理」 are Codex's
-                // own strings for the two panels the chip can open.
+                active = popup == ComposerPopup.Models || popup == ComposerPopup.Reasoning,
+                // The open trigger uses the visible instruction, not the panel's short title.
                 openLabel = when (popup) {
-                    ComposerPopup.Models -> "选择模型"
-                    ComposerPopup.Reasoning -> "推理"
+                    ComposerPopup.Models -> if (emptyEffortModel) null else "选择模型"
+                    ComposerPopup.Reasoning -> "选择推理强度"
                     else -> null
                 },
                 enabled = triggerEnabled, onClick = toggle, testTag = "live-composer-model") }) {
             if (popup == ComposerPopup.Models) {
                 // Model rows scroll together with an 11px scrollbar gutter and a 17px trailing check.
                 val modelScroll = rememberScrollState()
+                val density = LocalDensity.current
                 Box(Modifier.fillMaxWidth().heightIn(max = HarnessTokens.Composer.ModelListMaxHeight)) {
                     Column(Modifier.fillMaxWidth()
                         .verticalScroll(modelScroll)
@@ -285,21 +272,28 @@ internal fun ConversationComposerToolbar(
                         // empty — no 「暂无可选模型…」 sentence and no reason for an absent model.
                         if (choices.isEmpty() && onManageModels != null) HarnessButton("前往模型管理",
                             { close(); onManageModels() }, variant = HarnessButtonVariant.Ghost, testTag = "live-composer-manage-models")
-                        choices.forEach { choice ->
-
-                            HarnessComposerChoice(choice.label, selected = choice.providerId == selectedModel?.providerId && choice.modelId == selectedModel?.modelId,
+                        if (choices.isNotEmpty()) {
+                            Box(Modifier.fillMaxWidth().height(HarnessTokens.Composer.ModelListHeaderHeight)
+                                .padding(horizontal = HarnessTokens.Composer.PopupItemInsetX), contentAlignment = Alignment.CenterStart) {
+                                HarnessText("选择模型", color = ConversationAppearance.tertiary, style = composerModelRowTextStyle())
+                            }
+                        }
+                        choices.forEachIndexed { index, choice ->
+                            val rowHeight = with(density) {
+                                val header = HarnessTokens.Composer.ModelListHeaderHeight.toPx()
+                                val row = HarnessTokens.Composer.ModelItemHeight.toPx()
+                                ((header + (index + 1) * row).roundToInt() - (header + index * row).roundToInt()).toDp()
+                            }
+                            ComposerModelRow(choice, rowHeight,
+                                selected = choice.providerId == selectedModel?.providerId && choice.modelId == selectedModel?.modelId,
+                                enabled = canChoose,
                                 onClick = {
-                                    if (canChoose) {
-                                        onModelSelect(choice)
-                                        back()
-                                    }
-                                },
-                                modifier = Modifier.height(HarnessTokens.Composer.ModelItemHeight)
-                                    .background(ConversationAppearance.ink.copy(alpha =
-                                        if (choice.providerId == selectedModel?.providerId && choice.modelId == selectedModel?.modelId) 0.14f else 0.035f),
-                                        RoundedCornerShape(6.dp)),
-                                selectedArtwork = { ConversationIcon(ConversationGlyph.Check, ConversationAppearance.ink, 17.dp) },
-                                testTag = "menu:${choice.menuKey()}")
+                                    val reasoning = selectedReasoning?.let { selectComposerReasoning(selectedModel, choice, it) }
+                                    onModelSelect(choice)
+                                    // Selection opens the chosen model's view, independent of how the list was opened.
+                                    popupStack = listOf(if (choice.allowedReasoningEfforts(reasoning).isEmpty())
+                                        ComposerPopup.Models else ComposerPopup.Reasoning)
+                                })
                         }
                     }
                     ModelListScrollbar(modelScroll, Modifier.matchParentSize())
@@ -311,8 +305,9 @@ internal fun ConversationComposerToolbar(
                     verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.width(HarnessTokens.Composer.ModelChipInset))
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        ModelChip(modelLabel, strength, showStrength = selectedModel != null && effortKnown && efforts.isNotEmpty(),
-                            maximum = selectedEffort == "max" || selectedEffort == "ultra",
+                        ModelChip(modelLabel, if (selectedEffort == "max") "Max" else strength,
+                            showStrength = selectedModel != null && effortKnown && efforts.isNotEmpty(),
+                            maximum = selectedEffort == "ultra",
                             enabled = idle, onClick = { popupStack = popupStack + ComposerPopup.Models },
                             testTag = "live-composer-model-select")
                     }
@@ -326,7 +321,8 @@ internal fun ConversationComposerToolbar(
                 // adjustable efforts. A model without them, or none selected at all, leaves the slot
                 // empty — Codex has no 「请先选择模型」/「此模型未提供…」 sentence anywhere.
                 if (efforts.isNotEmpty()) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).height(HarnessTokens.Composer.EffortRowHeight)) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Composer.EffortRowInset,
+                        vertical = 4.dp).height(HarnessTokens.Composer.EffortRowHeight)) {
                         ComposerEffortSlider(values.map { effortLabel(it) },
                             selectedIndex, enabled = canAdjust,
                             onSelect = { if (canAdjust) onEffortSelect?.invoke(values[it]) })
@@ -413,42 +409,6 @@ internal fun ConversationComposerToolbar(
     }
 }
 
-@Composable
-private fun ModelListScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
-    val thumbColor = ConversationAppearance.scrollbar
-    Box(modifier) {
-        if (scroll.maxValue > 0 && scroll.viewportSize > 0) {
-            Canvas(Modifier.align(Alignment.CenterEnd).width(11.dp).fillMaxHeight().padding(vertical = 4.dp)
-                .semantics { testTag = "live-composer-model-scrollbar" }
-                .pointerInput(scroll) {
-                    detectTapGestures { position ->
-                        val thumb = (size.height.toFloat() * scroll.viewportSize /
-                            (scroll.viewportSize + scroll.maxValue)).coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height.toFloat())
-                        val travel = size.height - thumb
-                        if (travel > 0f) scroll.dispatchRawDelta(
-                            ((position.y - thumb / 2) / travel).coerceIn(0f, 1f) * scroll.maxValue - scroll.value)
-                    }
-                }
-                .pointerInput(scroll) {
-                    detectVerticalDragGestures { change, delta ->
-                        val thumb = (size.height.toFloat() * scroll.viewportSize /
-                            (scroll.viewportSize + scroll.maxValue)).coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height.toFloat())
-                        val travel = size.height - thumb
-                        if (travel > 0f) scroll.dispatchRawDelta(delta / travel * scroll.maxValue)
-                        change.consume()
-                    }
-                }) {
-                val thumb = (size.height * scroll.viewportSize / (scroll.viewportSize + scroll.maxValue))
-                    .coerceAtLeast(24.dp.toPx()).coerceAtMost(size.height)
-                val top = (size.height - thumb) * scroll.value / scroll.maxValue
-                val width = 6.dp.toPx()
-                drawRoundRect(thumbColor, Offset((size.width - width) / 2, top), Size(width, thumb), CornerRadius(width / 2))
-            }
-        }
-    }
-}
-
-/** Footer trigger: model name in ink, strength in tertiary, then the 16px disclosure chevron. */
 @Composable
 internal fun ComposerAttachmentStrip(attachments: List<ComposerAttachment>, onRemove: (String) -> Unit) {
     Row(
@@ -595,22 +555,41 @@ private fun ModelListScrollbar(scroll: ScrollState, modifier: Modifier = Modifie
 @Composable
 private fun ModelTriggerChip(
     modelLabel: String, strength: String, showStrength: Boolean,
-    tint: Color, openLabel: String?, enabled: Boolean, onClick: () -> Unit, testTag: String,
+    tint: Color, openLabel: String?, active: Boolean, enabled: Boolean, onClick: () -> Unit, testTag: String,
 ) {
-    HarnessComposerButton(modelLabel, onClick, enabled = enabled, tint = tint, testTag = testTag, active = openLabel != null,
-        contentPaddingX = 8.dp,
-        labelContent = {
+    // The reference measures the last visible model/effort caption. While an instruction replaces
+    // it, switching models keeps that width until the model caption is visible again.
+    var widthLabel by remember { mutableStateOf(Triple(modelLabel, strength, showStrength)) }
+    SideEffect { if (openLabel == null) widthLabel = Triple(modelLabel, strength, showStrength) }
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    Row(Modifier.height(HarnessTokens.Composer.ActionSize)
+        .clip(RoundedCornerShape(percent = 50))
+        .background(if (enabled && (active || hovered)) ConversationAppearance.ink.copy(alpha = 0.055f) else Color.Transparent)
+        .clickable(interactionSource = interactions, indication = null, enabled = enabled, onClick = onClick)
+        .semantics { this.testTag = testTag; role = Role.Button }
+        // Reference: 8px padding plus a 1px transparent border on either side.
+        .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
             val contentModifier = Modifier.weight(1f, fill = false)
             // Keep the trigger width while its text follows the active model/effort view.
             if (openLabel != null) Box(contentModifier) {
-                Box(Modifier.alpha(0f)) { ModelTriggerLabel(modelLabel, strength, showStrength, tint) }
+                Box(Modifier.alpha(0f).clearAndSetSemantics {}) {
+                    ModelTriggerLabel(widthLabel.first, widthLabel.second, widthLabel.third, tint)
+                }
                 HarnessText(openLabel, Modifier.align(Alignment.Center), maxLines = 1, color = tint,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = HarnessTokens.Composer.LabelSize,
-                        lineHeight = HarnessTokens.Composer.LabelLineHeight))
+                    style = composerTriggerTextStyle())
             } else ModelTriggerLabel(modelLabel, strength, showStrength, tint, contentModifier)
-        },
-        trailingArtwork = { ConversationIcon(ConversationGlyph.ModelChevron, tint, 16.dp) })
+        Spacer(Modifier.width(4.dp))
+        ConversationIcon(ConversationGlyph.ModelChevron, tint, 16.dp)
+    }
 }
+
+/** Keep the entry's typography independent of surrounding button label styles. */
+@Composable
+private fun composerTriggerTextStyle() = MaterialTheme.typography.bodyMedium.copy(
+    fontSize = HarnessTokens.Composer.LabelSize, lineHeight = HarnessTokens.Composer.LabelLineHeight,
+    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal, letterSpacing = 0.sp,
+)
 
 @Composable
 private fun ModelTriggerLabel(
@@ -618,14 +597,12 @@ private fun ModelTriggerLabel(
     modifier: Modifier = Modifier,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Composer.ControlGap)) {
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         HarnessText(modelLabel, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
             color = ConversationAppearance.ink,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = HarnessTokens.Composer.LabelSize,
-                lineHeight = HarnessTokens.Composer.LabelLineHeight))
+            style = composerTriggerTextStyle())
         if (showStrength) HarnessText(strength, maxLines = 1, color = tint,
-            style = MaterialTheme.typography.bodyMedium.copy(fontSize = HarnessTokens.Composer.LabelSize,
-                lineHeight = HarnessTokens.Composer.LabelLineHeight))
+            style = composerTriggerTextStyle())
     }
 }
 
@@ -646,14 +623,14 @@ private fun ModelChip(
             RoundedCornerShape(6.dp),
         ).padding(horizontal = 4.dp, vertical = 2.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (showStrength) HarnessText(strength, Modifier.height(20.dp), maxLines = 1,
-                color = if (maximum) ConversationAppearance.effortMaximum else ConversationAppearance.effort,
+                color = if (maximum) ConversationAppearance.effortMaximum else ConversationAppearance.effortReadout,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium))
             Row(Modifier.height(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.width(16.dp))
                 HarnessText(modelLabel, Modifier.weight(1f, fill = false), maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = ConversationAppearance.popupModel,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp, lineHeight = 16.sp, fontFeatureSettings = "tnum",
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Normal))
                 Box(Modifier.width(16.dp), contentAlignment = Alignment.CenterStart) {
                     ConversationIcon(ConversationGlyph.ChevronRightSmall, ConversationAppearance.tertiary, 12.dp)
@@ -664,7 +641,7 @@ private fun ModelChip(
 }
 
 /**
- * Live effort slider (`_Container_xwb5v_1`): a 242×32 slot inset 2/6 holding a 230×24 track (8 from
+ * Live effort slider (`_Container_xwb5v_1`): a 242×32 slot holding a 230×24 track (12 from
  * the menu edge), one 4px tick per stop inset by the knob radius, a 28px white knob, and a fill that
  * runs from the track start to the knob centre. Semantics keep the discrete 0..n-1 value so
  * `SetProgress` selects the same index.
@@ -681,7 +658,19 @@ private fun ComposerEffortSlider(labels: List<String>, index: Int, enabled: Bool
     val upcomingTick = if (enabled) ConversationAppearance.sliderTick else ConversationAppearance.sliderTick.copy(alpha = 0.13f)
     val thumbBorder = ConversationAppearance.ringStrong
     val trackBorder = ConversationAppearance.popupRing
+    var mousePosition by remember { mutableStateOf<Offset?>(null) }
     Canvas(Modifier.fillMaxWidth().height(HarnessTokens.Composer.EffortRowHeight)
+        .pointerInput(enabled) {
+            mousePosition = null
+            if (!enabled) return@pointerInput
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    if (event.type == PointerEventType.Exit) mousePosition = null
+                    else event.changes.firstOrNull { it.type == PointerType.Mouse }?.let { mousePosition = it.position }
+                }
+            }
+        }
         .pointerInput(enabled, count) {
             if (!enabled || count < 2) return@pointerInput
             val insetPx = HarnessTokens.Composer.EffortTrackInset.toPx()
@@ -732,13 +721,15 @@ private fun ComposerEffortSlider(labels: List<String>, index: Int, enabled: Bool
             Size((trackWidth - borderWidth).coerceAtLeast(0f), trackHeight - borderWidth),
             CornerRadius((trackHeight - borderWidth) / 2), style = Stroke(borderWidth))
         val centre = Offset(x, size.height / 2)
+        val hovered = enabled && (mousePosition?.minus(centre)?.getDistance() ?: Float.POSITIVE_INFINITY) <= knobRadius
+        val thumbRadius = if (hovered) HarnessTokens.Composer.EffortHoveredKnobSize.toPx() / 2 else knobRadius
         // Approximate the reference's 0 0 2px black shadow with a soft outer ring.
         for (spread in 4 downTo 1) {
             drawCircle(Color.Black.copy(alpha = if (enabled) 0.02f else 0.01f),
-                knobRadius + spread * 0.5.dp.toPx(), centre)
+                thumbRadius + spread * 0.5.dp.toPx(), centre)
         }
-        drawCircle(knob, knobRadius, centre)
-        drawCircle(thumbBorder, knobRadius - borderWidth / 2, centre, style = Stroke(borderWidth))
+        drawCircle(knob, thumbRadius, centre)
+        drawCircle(thumbBorder, thumbRadius - borderWidth / 2, centre, style = Stroke(borderWidth))
     }
 }
 

@@ -1,5 +1,6 @@
 modules:
   - apps/android-app
+  - apps/composer-preview
   - apps/ios-app
   - apps/jvm-app
   - apps/shared

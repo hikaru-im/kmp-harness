@@ -71,6 +71,47 @@ class ComposerPresentationTest {
     }
 
     @Test
+    fun emptyModelDisplayFallbackBecomesIntentOnlyOnASupportedSwitch() {
+        val supported = ConversationModelChoice("p", "supported", "Supported", listOf("low", "medium", "high"))
+        val empty = ConversationModelChoice("p", "empty", "Empty")
+        val high = ReasoningOptions(effort = ReasoningEffortId("high"))
+        val emptyIntent = selectComposerReasoning(supported, empty, high)
+        assertNull(emptyIntent.effort)
+        assertEquals("medium", composerDisplayEffort(empty, emptyIntent.effort?.value))
+        assertEquals(emptyIntent, resolveComposerReasoning(empty, emptyIntent))
+        assertEquals(emptyIntent, selectComposerReasoning(empty, empty, emptyIntent))
+        assertEquals(emptyIntent, selectComposerReasoning(empty, empty.copy(modelId = "other-empty"), emptyIntent))
+        assertEquals(ReasoningEffortId("medium"), selectComposerReasoning(empty, supported, emptyIntent).effort)
+        assertNull(selectComposerReasoning(empty, supported.copy(reasoningEfforts = listOf("high")), emptyIntent).effort)
+    }
+
+    @Test
+    fun providerDefaultAndMissingModelDoNotImplyMedium() {
+        val supported = ConversationModelChoice("p", "a", "Supported", listOf("medium", "high"))
+        val defaults = ReasoningOptions()
+        assertNull(composerDisplayEffort(supported, null))
+        assertNull(composerDisplayEffort(null, null))
+        assertEquals(defaults, selectComposerReasoning(supported, supported.copy(modelId = "b"), defaults))
+        assertEquals(defaults, selectComposerReasoning(null, supported, defaults))
+        assertEquals(defaults, selectComposerReasoning(supported, supported, defaults))
+    }
+
+    @Test
+    fun mediumFallbackRespectsOtherReasoningControls() {
+        val empty = ConversationModelChoice("p", "empty", "Empty")
+        val target = ConversationModelChoice("p", "target", "Target", listOf("medium"), ModelReasoningCapabilities(
+            efforts = listOf("medium"), budgetSupported = true,
+            constraints = listOf(ModelReasoningConstraint.EffortBudgetExclusive),
+        ))
+        val budget = ReasoningOptions(budgetTokens = 1024)
+        assertEquals(budget, selectComposerReasoning(empty, target, budget))
+        val combined = target.copy(reasoningCapabilities = target.reasoningCapabilities!!.copy(constraints = emptyList()))
+        assertEquals(budget.copy(effort = ReasoningEffortId("medium")), selectComposerReasoning(empty, combined, budget))
+        // An effort hidden only by a combination constraint is not an empty model capability.
+        assertNull(composerDisplayEffort(target, null))
+    }
+
+    @Test
     fun submitHintIsDerivedFromTheSameShortcutModelTheHandlerUses() {
         assertEquals("发送 · Enter；换行 · Shift+Enter", ComposerSubmitShortcut.Enter.hint)
         assertTrue(ComposerSubmitShortcut.Enter.plainEnterSubmits)
