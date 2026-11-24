@@ -646,7 +646,8 @@ class HarnessTabsInteractionTest {
         assertEquals(PageId.Home, state.activePage)
         state.select("changes")
         assertEquals("changes", state.activeId)
-        assertEquals(PageId.Settings(SettingsSection.Git), state.activeTab?.page, "变更 is the panel's own page")
+        assertEquals(PageId.Settings(SettingsSection.Git, childTab = "repository-operations"), state.activeTab?.page,
+            "变更 is the panel's own repository operations page, not Git preferences")
         assertEquals(PageId.Home, state.conversationPage, "selecting a panel tab never moves the conversation")
         state.selectConversation(PageId.Thread("thread-a"))
         assertEquals(PageId.Thread("thread-a"), state.activePage)

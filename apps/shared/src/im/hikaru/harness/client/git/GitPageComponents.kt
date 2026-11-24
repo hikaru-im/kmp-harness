@@ -252,6 +252,7 @@ internal fun GitPatch(
     onRevealConsumed: () -> Unit = {},
     hunkAction: GitStageAction? = null,
     onHunkAction: (GitDiffFile, Int, String, GitStageAction) -> Unit = { _, _, _, _ -> },
+    wrapState: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
     val document = remember(patch) { parseGitDiff(patch) }
     val clipboard = LocalClipboardManager.current
@@ -262,8 +263,8 @@ internal fun GitPatch(
     // The feedback line is emitted from inside GitDiffView so this composable keeps contributing the
     // exact same children to the caller's layout scope as before the copy action existed. Wrapping the
     // diff in an extra Column would re-parent its hint/toolbar/viewport and change their spacing.
-    GitDiffView(document, previewFiles, onRequestPreviews, hideWhitespace, onToggleHideWhitespace,
-        loadFullFiles, onToggleLoadFullFiles, onRefresh, refreshDisabled,
+    GitDiffView(document, wrapState.value, { wrapState.value = it }, previewFiles, onRequestPreviews,
+        hideWhitespace, onToggleHideWhitespace, loadFullFiles, onToggleLoadFullFiles, onRefresh, refreshDisabled,
         onCopyGitApplyCommand = {
             if (command == null) copyFeedback = "未能生成 git apply 命令"
             else {
@@ -288,6 +289,8 @@ internal fun GitPatch(
 @Composable
 internal fun GitDiffView(
     document: GitDiffDocument,
+    wrap: Boolean,
+    onWrapChange: (Boolean) -> Unit,
     previewFiles: Map<String, GitPreviewFile> = emptyMap(),
     onRequestPreviews: (List<String>) -> Unit = {},
     hideWhitespace: Boolean = false,
@@ -310,7 +313,6 @@ internal fun GitDiffView(
 ) {
     var layout by remember { mutableStateOf(GitDiffLayout.Unified) }
     var richPreview by remember { mutableStateOf(false) }
-    var wrap by remember { mutableStateOf(false) }
     // `wordDiffsEnabled.2` defaults to true in the original, so the emphasis is on until toggled off.
     var wordDiffs by remember { mutableStateOf(true) }
     // `hideDiffImports` defaults to false in the original (`Fu(hideDiffImports, !1)`), so imports stay
@@ -388,7 +390,7 @@ internal fun GitDiffView(
             GitDiffRichPreviewToggle(richPreview) { richPreview = it }
             GitDiffOptionsMenu(
                 wrap = wrap,
-                onWrapChange = { wrap = it },
+                onWrapChange = onWrapChange,
                 expanded = allExpanded,
                 onToggleExpanded = { expandedHeaders = if (allExpanded) emptySet() else document.files.map { it.header }.toSet() },
                 hideWhitespace = hideWhitespace,

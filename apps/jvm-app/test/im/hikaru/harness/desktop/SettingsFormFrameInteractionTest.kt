@@ -123,7 +123,7 @@ class SettingsFormFrameInteractionTest {
             "models" to "settings-models-title",
             "keyboard-shortcuts" to "settings-shortcuts-title",
             "connections" to "settings-connections-title",
-            "git" to "git-page",
+            "git" to "settings:git:preferences",
             "worktrees" to "worktrees-page",
         )
     }

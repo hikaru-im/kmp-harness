@@ -121,6 +121,7 @@ import im.hikaru.harness.client.summary.ThreadSummaryActivityKind
 import im.hikaru.harness.client.summary.threadSummaryEnvironment
 import im.hikaru.harness.client.summary.threadSummaryScheduledTasks
 import im.hikaru.harness.client.page.SettingsFormFrame
+import im.hikaru.harness.client.page.SettingsGitPreferencesPage
 import im.hikaru.harness.ui.slot.SlotOutlet
 import im.hikaru.harness.ui.slot.UiSnapshot
 import im.hikaru.harness.ui.slot.UiSnapshotProvider
@@ -168,6 +169,7 @@ import im.hikaru.harness.client.settings.LocalShortcutsEventRoot
 import im.hikaru.harness.client.settings.toShortcutInput
 import im.hikaru.harness.client.settings.ModelSettingsRepository
 import im.hikaru.harness.client.settings.GeneralSettingsRepository
+import im.hikaru.harness.client.settings.GitPreferencesRepository
 import im.hikaru.harness.client.settings.WorktreeSettings
 import im.hikaru.harness.client.settings.WorktreeSettingsRepository
 import im.hikaru.harness.client.settings.WorktreeSettingsState
@@ -203,7 +205,9 @@ import im.hikaru.harness.client.scheduling.ScheduledTaskSort
 import im.hikaru.harness.client.scheduling.ScheduledTaskStatus
 import im.hikaru.harness.client.scheduling.ScheduledValidationContext
 import im.hikaru.harness.client.scheduling.UnavailableScheduledStore
+import im.hikaru.harness.client.shell.GitRepositoryOperationsPage
 import im.hikaru.harness.client.shell.HarnessChangesPage
+import im.hikaru.harness.client.shell.resolvedPage
 import im.hikaru.harness.client.shell.LocalHarnessPaneTab
 import im.hikaru.harness.client.shell.LocalHarnessTabStrip
 import im.hikaru.harness.client.shell.NavigationState
@@ -284,6 +288,7 @@ public fun HarnessApp(
     modelSettingsRepository: ModelSettingsRepository? = null,
     generalSettingsRepository: GeneralSettingsRepository? = null,
     worktreeSettingsRepository: WorktreeSettingsRepository? = null,
+    gitPreferencesRepository: GitPreferencesRepository? = null,
     shellLayoutRepository: ShellLayoutRepository? = null,
     shortcutsRepository: ShortcutsRepository? = null,
     installedPluginRepository: InstalledPluginRepository = UnavailablePluginRepository,
@@ -1448,7 +1453,7 @@ public fun HarnessApp(
                     onOpenTool = { tool ->
                         when (tool) {
                             // 变更 is the one 工具 card this client has a destination for: the
-                            // repository's own changes, which is the Settings Git page. Choosing it
+                            // repository's own changes in Git repository operations. Choosing it
                             // opens it as another **side panel tab** beside this one — the panel's
                             // tabs *are* its tool pages — rather than navigating the conversation
                             // away, which on a page with no panel would take the panel off screen
@@ -1456,7 +1461,7 @@ public fun HarnessApp(
                             // (mobile, previews) has no panel to open it in and navigates instead.
                             NewTabTool.Changes ->
                                 if (paneStrip != null) paneStrip.add(HarnessChangesPage)
-                                else selectPage(HarnessChangesPage.page ?: PageId.Settings(SettingsSection.Git))
+                                else selectPage(GitRepositoryOperationsPage)
                             NewTabTool.Terminal, NewTabTool.Files -> Unit
                             NewTabTool.SideChat -> onOpenQuickChat?.invoke()
                         }
@@ -1521,7 +1526,7 @@ public fun HarnessApp(
                         // Same destination the 变更 tool card uses: keep the conversation visible and
                         // open Changes as a side-panel tab when the window has one.
                         if (paneStrip != null) paneStrip.add(HarnessChangesPage)
-                        else selectPage(HarnessChangesPage.page ?: PageId.Settings(SettingsSection.Git))
+                        else selectPage(GitRepositoryOperationsPage)
                     },
                 )
 
@@ -1558,7 +1563,7 @@ public fun HarnessApp(
                     )
 
                 is PageId.Settings -> SettingsScreen(
-                    current.section, appearanceState,
+                    current, appearanceState,
                     onAppearanceChange = { candidate -> appearanceScope.launch { appearance.save(candidate) } },
                     onAppearanceRetry = { appearanceScope.launch { appearance.retry() } },
                     modelSettings = modelSettings,
@@ -1586,6 +1591,8 @@ public fun HarnessApp(
                     globalHotkeyState = globalHotkeyState,
                     pluginsState = pluginsState,
                     onPluginAction = pluginAction,
+                    gitPreferencesRepository = gitPreferencesRepository,
+                    onOpenRepositoryOperations = { selectPage(GitRepositoryOperationsPage) },
                     gitRevealPath = gitRevealPath,
                     onGitRevealConsumed = { gitRevealPath = null },
                     git = git,
@@ -1771,7 +1778,7 @@ public fun HarnessApp(
                 if (paneTab != null) {
                     // A pane draws the page of the tab it holds (the window provides it around each
                     // surface), so a split shows the conversation's page beside the side panel's tab.
-                    renderPage(paneTab.page ?: page)
+                    renderPage(paneTab.resolvedPage() ?: page)
                 } else {
                     NavDisplay(
                         backStack = navigation.pages,
@@ -2192,7 +2199,7 @@ private fun ProfileScreen(account: MemberAccount?, state: AccountState) {
 
 @Composable
 private fun SettingsScreen(
-    section: SettingsSection,
+    route: PageId.Settings,
     appearanceState: AppearanceState,
     onAppearanceChange: (AppearanceSettings) -> Unit,
     onAppearanceRetry: () -> Unit,
@@ -2230,9 +2237,12 @@ private fun SettingsScreen(
     liveSessions: List<im.hikaru.harness.client.connection.SessionSummary>,
     onOpenSession: (im.hikaru.harness.client.connection.SessionSummary) -> Unit,
     onNewChatInWorktree: (String) -> Unit,
+    gitPreferencesRepository: GitPreferencesRepository?,
+    onOpenRepositoryOperations: () -> Unit,
     gitRevealPath: String?,
     onGitRevealConsumed: () -> Unit,
 ) {
+    val section = route.section
     Box(Modifier.fillMaxWidth().semantics { testTag = "settings-content-" + section.navigatorSlug() }) {
       // M0 panel identity: one stable semantics node per Settings page, named with the Codex
       // runtime slug where the surface maps to one (SET-01/SET-02). Kept as a nested node so the
@@ -2247,7 +2257,9 @@ private fun SettingsScreen(
         SettingsSection.Connections -> SettingsConnectionsPage(connectionsState, onConnectionsRefresh, onConnectionSelect)
         SettingsSection.Shortcuts -> SettingsShortcutsPage(shortcutsRepository, globalHotkeyState)
         SettingsSection.Plugins -> InstalledPluginsPage(pluginsState, onPluginAction)
-        SettingsSection.Git, SettingsSection.Worktrees -> BoundGitSettingsPage(
+        SettingsSection.Git, SettingsSection.Worktrees -> if (section == SettingsSection.Git && route != GitRepositoryOperationsPage) {
+            SettingsGitPreferencesPage(gitPreferencesRepository, onOpenRepositoryOperations = onOpenRepositoryOperations)
+        } else BoundGitSettingsPage(
             git, gitState, gitBindingReady, gitUnavailableReason, gitCwdChoices,
             worktrees = section == SettingsSection.Worktrees,
             managedWorktrees = managedWorktrees,

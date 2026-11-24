@@ -1,20 +1,40 @@
 package im.hikaru.harness.client.git
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -47,9 +67,11 @@ public fun GitChangesPanel(
         ?.takeIf { it.request.source == filter.diffSource }
     val document = if (readyDiff != null) remember(readyDiff.patch) { parseGitDiff(readyDiff.patch) } else null
     var selectedPath by remember(filter, readyDiff?.patch) { mutableStateOf<String?>(null) }
+    // Wrap is a view preference, independent of the current source, patch and content state.
+    val wrapState = remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().testTag("git-changes-panel")) {
         GitChangesHeader(state, ready?.changes.orEmpty(), document, onSelectFilter, onSelectSource,
-            onSelectPath = { selectedPath = it }, onRefresh)
+            onSelectPath = { selectedPath = it }, onRefresh, wrapState.value, { wrapState.value = it })
         when (val content = gitChangesContent(state)) {
             is GitChangesContent.Unavailable -> GitChangesError(content.reason, refresh = null)
             // `ReviewLoadingState` is a spinner *and* its label; Harness's loading state is that pair.
@@ -80,7 +102,8 @@ public fun GitChangesPanel(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     GitChangesDiff(state, document, onRefresh, onRequestPreviews, selectedPath,
                         onRevealConsumed = { selectedPath = null },
-                        onHunkStageChange = onHunkStageChange)
+                        onHunkStageChange = onHunkStageChange,
+                        wrapState = wrapState)
                 }
             }
         }
@@ -89,9 +112,8 @@ public fun GitChangesPanel(
 
 /**
  * `ReviewSourceControls` + `ReviewOptionsMenuCompact`: the source dropdown, the line statistics and
- * the refreshing indicator stay in the left cluster; the right cluster holds the 查看选项 menu
- * (`.header.moreOptions`) that owns 刷新 — Codex keeps refresh inside that menu rather than as a
- * standalone header button.
+ * the refreshing indicator stay in the left cluster; the right cluster holds auto-wrap and the
+ * 查看选项 menu (`.header.moreOptions`) that owns 刷新.
  */
 @Composable
 private fun GitChangesHeader(
@@ -102,6 +124,8 @@ private fun GitChangesHeader(
     onSelectSource: (GitDiffSource) -> Unit,
     onSelectPath: (String) -> Unit,
     onRefresh: () -> Unit,
+    wrap: Boolean,
+    onWrapChange: (Boolean) -> Unit,
 ) {
     val counts = gitChangesCounts(changes)
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).testTag("git-changes-header"),
@@ -118,8 +142,65 @@ private fun GitChangesHeader(
         // as a sentence beside the stats.
         if (refreshing) HarnessRefreshSpinner()
         Spacer(Modifier.weight(1f))
+        AutoWrapButton(wrap, onWrapChange)
         ReviewOptionsMenu(state, onRefresh)
     }
+}
+
+@Composable
+private fun AutoWrapButton(wrap: Boolean, onWrapChange: (Boolean) -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    val palette = HarnessTokens.Colors
+    val background = when {
+        pressed -> palette.PressedBackground
+        wrap -> palette.SurfaceSelected
+        hovered -> palette.HoverBackground
+        else -> Color.Transparent
+    }
+    val label = "自动换行"
+    HarnessTooltipTrigger(text = label, side = HarnessPopoverSide.Bottom) { triggerModifier ->
+        Box(
+            triggerModifier.size(HarnessTokens.Control.IconButton)
+                .harnessPointer()
+                .clip(CircleShape)
+                .background(background)
+                .border(1.dp, if (focused) palette.BorderFocused else Color.Transparent, CircleShape)
+                .hoverable(interactions)
+                .toggleable(
+                    value = wrap,
+                    interactionSource = interactions,
+                    indication = null,
+                    role = Role.Button,
+                    onValueChange = onWrapChange,
+                )
+                .testTag("git-changes-auto-wrap")
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(16.dp)) { drawWrapGlyph(palette.Text) }
+        }
+    }
+}
+
+private fun DrawScope.drawWrapGlyph(color: Color) {
+    val unit = size.width / 16f
+    val path = Path().apply {
+        moveTo(2 * unit, 3 * unit)
+        lineTo(14 * unit, 3 * unit)
+        moveTo(2 * unit, 7 * unit)
+        lineTo(11 * unit, 7 * unit)
+        cubicTo(15 * unit, 7 * unit, 15 * unit, 12 * unit, 11 * unit, 12 * unit)
+        lineTo(7 * unit, 12 * unit)
+        moveTo(9 * unit, 10 * unit)
+        lineTo(7 * unit, 12 * unit)
+        lineTo(9 * unit, 14 * unit)
+        moveTo(2 * unit, 12 * unit)
+        lineTo(4 * unit, 12 * unit)
+    }
+    drawPath(path, color, style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 /**
@@ -321,6 +402,7 @@ private fun GitChangesDiff(
     revealPath: String? = null,
     onRevealConsumed: () -> Unit = {},
     onHunkStageChange: (GitStageAction, String, String) -> Unit = { _, _, _ -> },
+    wrapState: MutableState<Boolean>,
 ) {
     val diff = state.reviewDiff
     when {
@@ -339,6 +421,7 @@ private fun GitChangesDiff(
             GitPatch(patch = (diff as? GitRead.Ready<GitDiffSnapshot>)?.value?.patch.orEmpty(),
                 previewFiles = state.previewFiles,
                 onRequestPreviews = onRequestPreviews,
+                wrapState = wrapState,
                 onRefresh = onRefresh,
                 refreshDisabled = !state.canRefresh || state.pageMutationBusy,
                 revealPath = revealPath,

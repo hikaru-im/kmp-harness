@@ -1,0 +1,43 @@
+{
+  "schema": "replica-selectors/v1",
+  "components": {
+    "settings-git-page": {
+      "root": "main:has(input[aria-label=\"分支前缀\"])",
+      "parts": {
+        "branchPrefix": "input[aria-label=\"分支前缀\"]",
+        "forcePush": "button[role=\"switch\"][aria-label=\"始终强制推送\"]",
+        "draftPullRequest": "button[role=\"switch\"][aria-label=\"创建草稿 Pull Request\"]",
+        "commitInstructions": "textarea[aria-label=\"提交指令\"]",
+        "pullRequestInstructions": "textarea[aria-label=\"Pull Request 指令\"]"
+      },
+      "target": "branchPrefix",
+      "states": ["default", "hover", "focus"],
+      "theme": "light",
+      "before": [
+        { "type": "click", "selector": "button[aria-label=\"打开个人资料菜单\"]:not([style*=\"display: none\"] *)" },
+        { "type": "click", "selector": "div[role=\"menuitem\"]:nth-of-type(4)" },
+        { "type": "click", "selector": "button[aria-label=\"Git\"]" }
+      ],
+      "after": [
+        { "type": "click", "selector": "button[data-sidebar-destination=\"builtin:home\"]:not([style*=\"display: none\"] *)" }
+      ]
+    },
+    "sidebar-changes-panel": {
+      "root": "[role=\"tabpanel\"][aria-label=\"变更\"][data-tab-id=\"diff\"]",
+      "parts": {
+        "autoWrap": "button[aria-label=\"自动换行\"]"
+      },
+      "target": "autoWrap",
+      "states": ["default", "hover", "focus"],
+      "theme": "light",
+      "before": [
+        { "type": "click", "selector": "[data-app-action-sidebar-thread-title^=\"Synthetic R1 Changes fixture check.\"]" },
+        { "type": "click", "selector": "button[data-slot=\"thread-summary-panel-item-trigger\"]" }
+      ],
+      "after": [
+        { "type": "click", "selector": "button[aria-label=\"关闭变更标签页\"]" },
+        { "type": "click", "selector": "button[data-sidebar-destination=\"builtin:home\"]:not([style*=\"display: none\"] *)" }
+      ]
+    }
+  }
+}

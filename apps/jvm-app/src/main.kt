@@ -73,6 +73,8 @@ import kotlinx.coroutines.launch
 import java.nio.file.Path
 import im.hikaru.harness.client.settings.GeneralSettingsRepository
 import im.hikaru.harness.client.settings.DesktopGeneralSettingsStore
+import im.hikaru.harness.client.settings.DesktopGitPreferencesStore
+import im.hikaru.harness.client.settings.GitPreferencesRepository
 import im.hikaru.harness.client.settings.WorktreeSettingsRepository
 import im.hikaru.harness.client.settings.DesktopWorktreeSettingsStore
 import im.hikaru.harness.client.settings.ShortcutsRepository
@@ -100,6 +102,9 @@ fun main(args: Array<String>) {
         DesktopWorktreeSettingsStore(resolveDesktopHarnessHome(options.home).directory.resolve("client-worktrees.json")),
     )
     runBlocking { worktreeSettings.load() }
+    val gitPreferences = GitPreferencesRepository(
+        DesktopGitPreferencesStore(resolveDesktopHarnessHome(options.home).directory.resolve("client-git-preferences.json")),
+    )
     val shellLayout = ShellLayoutRepository(
         DesktopShellLayoutStore(resolveDesktopHarnessHome(options.home).directory.resolve("client-layout.json")),
     )
@@ -336,6 +341,7 @@ fun main(args: Array<String>) {
                     modelSettingsRepository = modelSettings,
                     generalSettingsRepository = generalSettings,
                     worktreeSettingsRepository = worktreeSettings,
+                    gitPreferencesRepository = gitPreferences,
                     shellLayoutRepository = shellLayout,
                     shortcutsRepository = shortcuts,
                     // The fused 44dp title strip belongs to the window: macOS draws the traffic

@@ -34,12 +34,91 @@
 | P2 | Git 偏好页复用 P1；依据 R0 的页面边界和 R1 的基线验收，不把仓库操作台、文件树或 diff 当成原版 Git 偏好页的内容。 |
 | P3–P4 | Worktrees 页先做 E1，再按实测差异对齐。以现有实现为基础，核对仓库分组、空态、列表、清理设置、删除确认及阻止删除等可达状态。 |
 | P5–P6 | 本地环境页先做 E1，再按证据对齐列表与可达表单。新建、编辑、删除和校验要区分真实可用能力、测试数据与服务缺口；不把 Projects 或 Worktrees 当成环境数据源，也不伪造成功结果。 |
-| P7 | 审查面板先做 E1，再对齐独有的头部、来源、筛选、文件树与 diff。复用 R2 确认为共享的文件行或更小部件；证据不支持共享时，保留审查侧独有实现。 |
-| P8 | 对设置外壳、Git、Worktrees、本地环境及审查面板分别做 E2，换维度并排复查，补状态或选择器。不以设置外壳的一次通过代替各页核验。 |
+| P7 | 本机项目页和项目详情（HARNESS-88；子任务 HARNESS-89–93）先做 E1，再按原版差异对齐生产 `LocalProjectsPage` / `LocalProjectDetailPage`。覆盖空/有数据、搜索无结果、长目录、登记/绑定目录、刷新、失败与详情页启动会话；Projects picker、Recent 和已移除的 `ShellPages.ProjectsPage` 不代替本范围。 |
+| P8 | 审查面板先做 E1，再对齐独有的头部、来源、筛选、文件树与 diff。复用 R2 确认为共享的文件行或更小部件；证据不支持共享时，保留审查侧独有实现。 |
+| P9 | 对设置外壳、Git、Worktrees、本地环境、本机项目页及审查面板分别做 E2，换维度并排复查，补状态或选择器。不以外壳的一次通过代替各页核验。 |
+
+**项目与环境的关系。** 当前 Harness 的本机 Project 是一个已登记目录及其 Host/owner、root 和会话 membership；选择项目会把真实 root 用作新会话 `cwd`。它不是执行环境配置，也不等同于 Git Worktree。Codex 设置中的 `local-environments` 则是另一项环境列表/创建/选择能力；Harness 目前没有对应的 Environment 实体或 Project–Environment 绑定。HARNESS-88 需要通过原版实测记录项目是否选择、拥有或只使用环境，以及与 Worktree 的实际关系；在取得证据前不假定任何一对一关系，不将已注册目录的创建/绑定误写为环境管理。依据：[Projects 实现契约](projects-local-implementation-contract-2026-10-07.md)、[SET-27/SET-28 差距](../ui-migration-gap-matrix.md)。
 
 **页面探索。** E1 在各区域改动前盘点结构和行为，把可达状态及原版证据记入该区域账本；E2 在有对应 Harness 证据后换维度复查，例如从数据和交互转到键盘焦点、窄窗、主题或动效。每轮记录范围、新发现和未覆盖项；若仍发现新状态，补入账本并复查，直到在声明范围内的一轮没有新发现。探索清单至少含空态、有数据、编辑中、新建／删除对话框和校验错误。实测不适用才标 `N/A`，没测到仍标待验证。
 
 **场景导航与验收。** 每个场景记录初始页面和 fixture，用[现有 schema](replica-components.md#选择器与状态-schema)的 `before` 和实测唯一选择器导航（如点设置，再点 Worktrees），用 `after` 记录恢复动作。编辑、校验等如需现有脚本不支持的动作，使用隔离 fixture 和独立行为采证步骤。各区域沿用账本的原版采集、Compose 证据、离线比较与完整窗口核验四个关卡。
+
+### HARNESS-96 R1：Changes reference entry
+
+R1 的 Git Settings 和 Changes 场景分别使用 [`git-pages.selectors.json`](../../scripts/replica/git-pages.selectors.json) 中的 `settings-git-page` 和 `sidebar-changes-panel`。本节记录 Changes 的现场证据，不把 R0 的随机线程当作 fixture，也不将 Changes 的结果算作 Git Settings 的基线。
+
+创建仅含合成改动的临时本地仓库（只在新路径创建；脚本拒绝覆盖已有路径）：
+
+```sh
+FIXTURE="$(sh scripts/replica/prepare-changes-fixture.sh)"
+printf 'Synthetic repo: %s\n' "$FIXTURE"
+git -C "$FIXTURE" status --short
+```
+
+此步骤只准备 Git 数据，不会在桌面应用登记 Project、创建 thread 或发送内容。**安全关卡：** 绑定仓库、创建持久 Project/thread 或发送内容须先获相应授权；未确认前不要在项目选择器选择任何条目。没有已授权且可安全打开的专用合成 thread 时，准备 fixture 后停止原版采集。不得读取或记录私有路径、文件、thread ID，或其他项目/线程的名称、正文和 diff。
+
+**2026-11-23 首次尝试：** 用户授权创建一次性合成 Project/thread 后，Home 的「添加新项目」对话框可见，并输入了合成名称 `Harness R1 Synthetic Changes`。命中测试确认：展开「在此电脑上添加文件夹」的设备菜单时，菜单浮层覆盖了项目源文件夹区域的 `添加` 按钮；按钮中心 `elementFromPoint` 命中的是菜单项「此电脑」。关闭菜单后，按钮可被 CDP 鼠标命中并获得焦点。再次激活 `添加` 后，在所查询的 AX 树中未发现目录选择器面板，CDP 也未观测到应用内变化；用户后来确认原生目录选择器可见，不能据此认定它未出现。该轮取消对话框并删除临时仓库，未选择目录、未创建 Project/thread，也未验证重入。
+
+**后续手动设置与两轮现场核验：** 用户手动选择了 fixture 目录并确认信任，随后创建了专用合成 Project/thread，并进行了仅一次获准发送。发送时界面显示的模型是 `6.1 Terra`；后来只在 UI 选中了 `Hy4`，没有证据显示用 `Hy4` 发出请求或收到回复。重入使用已有合成 thread，无需再次发送。
+
+两轮均从干净的 Home 开始（Changes 面板未打开），视口为 2554 × 1317 CSS px、DPR 1、浅色。live agent 已确认 `before` 的合成 thread 标题选择器和 thread summary trigger 各自唯一；先直接点击 thread 后面板仍未出现，再点文字为「变更」的 summary trigger，打开唯一匹配 `[role="tabpanel"][aria-label="变更"][data-tab-id="diff"]` 的面板。「自动换行」按钮在面板内唯一且可用，是 `default`、`hover`、`focus` 的采集目标。每轮都点击「关闭变更标签页」再返回 Home，并确认面板不存在。`before` 和 `after` 登记了这两组动作，不使用私有 thread 路由。
+
+两次正式采集均为 `complete: true`，recipe hash 相同；视口均为 2554 × 1317 CSS px、DPR 1、浅色，组件根和 PNG 均为 1737 × 1269。跨轮的 `default` PNG 哈希相同、`hover` 哈希不同。`run-1` 的 `focus` 哈希等于本轮 `default`，`run-2` 的 `focus` 哈希则不同。`DOM.focus` 实际取得了 DOM 焦点（`focused: true`），但两轮均为 `focusVisible: false`，不能用这些图比较键盘焦点环。状态图像稳定性仍待验证。
+
+正式 reference 显示的是分支比较空态：基于 `main`，提示选择比较分支，且没有匹配的文件；它不是 fixture 的脏工作区补丁。随后 Compose actual 诊断使用真实、干净的 WorkingTree，不是分支比较空态。最终 hardened rerun 的 actual 位于本机 `/tmp/kmp-harness-changes-publish-verified/actual`，对应定向 JVM 日志为 `/tmp/kmp-harness-changes-publish-verified/jvm.log`，离线 verifier 记录为 `/tmp/kmp-harness-changes-publish-verified/offline-report`。该诊断仍未配对，不是像素 diff；离线 verifier 拒绝 probe，没有生成可比较的差异报告或 pixel ratio。Compose 的这个空态没有原版契约要求的 `autoWrap` 控件，因此不支持 `default`、`hover`、`focus` 三态的配对采集。
+
+reference 对 reference 的重复性记录 `/tmp/kmp-h96-reference-repeat.pm0Ymkyg/report.json` 不是 Compose diff：default 为 0 changed，hover 为 10 / 2,204,253，focus 为 3 / 2,204,253。focus 记录 `focused: true` 但 `focusVisible: false`，视觉焦点态仍无定论。
+
+正式采集使用的命令如下；每次运行必须使用新的输出目录：
+
+```sh
+node scripts/replica/extract.mjs component \
+  scripts/replica/git-pages.selectors.json sidebar-changes-panel \
+  build/replica/HARNESS-96-changes-reference-new
+```
+
+该命令走本机 CDP，按 `before` 打开面板，只截取目标组件像素，再按 `after` 关闭面板并返回 Home。两次正式采集均成功完成；各自证据记录保存在本机 `run-1` 和 `run-2` 目录，图片不复制进仓库。不得以合成 DOM 或本地截图替代原版证据。
+
+复跑 Compose 空态诊断时，从项目根运行下列方法级测试。`/tmp` 须位于 APFS；每次为构建和 actual 输出分配新的目录，所用原版记录保持只读（也可选择 `run-2`）。这只导出未配对的 probe，不会产出可离线比较的 actual。
+
+```sh
+PROBE_DIR="$(mktemp -d /tmp/kmp-harness-changes-publish-verified.XXXXXXXX)"
+HARNESS_GIT_CHANGES_REFERENCE_DIR=/tmp/kmp-harness-h96-review-IgExAIKo/run-1 \
+HARNESS_GIT_CHANGES_COMPONENT_DIR="$PROBE_DIR/actual" \
+  ./kotlin test -m jvm-app -p jvm --build-dir="$PROBE_DIR/build" \
+  --include-test=im.hikaru.harness.desktop.GitChangesPanelInteractionTest.exportEmptyChangesViewportProbeWhenConfigured
+```
+
+Git Settings 的 Compose 预检（`/tmp/harness-96-settings-git-page-diagnostic-20261123-v4/`，含 manifest 和 PNG）同为浅色、2554 × 1317 CSS px、DPR 1，但路由边界为 `(1075, 0, 728, 1313)`（x、y、宽、高），并非原版 `main`。原版五项偏好控件的候选标签均未找到；单次操作的分支和提交字段不是偏好项，也未发现强制推送、草稿 PR 或可保存的 PR 指令控件。离线 verifier 同样因 probe 不完整以退出码 2 拒绝（本机日志 `/tmp/harness-96-settings-git-page-verifier-20261123-v4.log`），无配对报告或像素差异比率。最终定向测试日志为 `/tmp/harness-96-settings-git-page-targeted-20261123-clean-v4.log`。复跑预检也须使用新的 APFS 构建和输出目录：
+
+```sh
+PROBE_DIR="$(mktemp -d /tmp/kmp-h96-settings-compose.XXXXXXXX)"
+HARNESS_GIT_SETTINGS_REPLICA_REFERENCE_DIR=/tmp/kmp-harness-r1-settings-reference-20261123 \
+HARNESS_GIT_SETTINGS_REPLICA_DIAGNOSTIC_DIR="$PROBE_DIR/actual" \
+  ./kotlin test -m jvm-app -p jvm --build-dir="$PROBE_DIR/build" \
+  --include-test=im.hikaru.harness.desktop.GitSettingsRouteInteractionTest.exportSettingsGitReplicaPreflight
+```
+
+**R1 证据账本（HARNESS-96）**
+
+| 场景 | 原版组件采集 | 匹配的 Compose 导出 | 离线对照 | 配对完整窗口核验 | 汇总 |
+| --- | --- | --- | --- | --- | --- |
+| `settings-git-page` | `PASS`：`/tmp/kmp-harness-r1-settings-reference-20261123/` 含 `component.json` 和已核验的 `default`、`hover`、`focus`（浅色、2554 × 1317 CSS px、DPR 1）。 | `BLOCKED`：已完成同视口预检，但路由缺少匹配的偏好控件。`/tmp/kmp-harness-git-r1-captures-20261123/settings/` 的整根 PNG（1440 × 900、600 × 800，各有浅色和深色）仅供审查，没有同尺寸三态证据。 | `BLOCKED`：verifier 以退出码 2 拒绝 probe；无像素比较。 | `PENDING` | `BLOCKED` |
+| `sidebar-changes-panel`（分支比较空态） | `PASS`：两轮正式采集均完整，两个进入选择器各自唯一，且两轮均成功恢复 Home。此通过仅指采集完成；状态图像稳定性与视觉焦点态仍待验证。 | `BLOCKED`：已完成未配对的结构诊断，但 Compose 没有匹配的状态或控件。`/tmp/kmp-harness-git-r1-captures-20261123/changes/` 的浅色 1738 × 1269 PNG 是合成工作区改动的单张快照，不是分支比较空态或匹配导出。 | `BLOCKED`：verifier 以退出码 2 拒绝 probe；无像素比较。 | `PENDING` | `BLOCKED` |
+
+定向验证：Git Settings 和 Changes 诊断测试各通过 1/1，Node 回归通过 42/42。这些结果不代表配对验收通过，HARNESS-96 未关闭。Git Settings 的原版图像可能含私有值，证据仅保留在本机，不将截图或私有值加入仓库。
+
+**后续生产对齐（与上表的历史 R1 probe 分开记录）**
+
+- Git Settings 现由 `Settings > Git` 默认进入本地偏好页；仓库操作仍有独立入口，Changes、工具卡、transcript reveal 和旧 changes tab 继续解析到仓库操作页，Worktrees 路由保持独立。branch prefix、review delivery 与 commit instructions 持久化在 Harness home 的 `client-git-preferences.json`；它们目前只保存偏好，不改变 Git 操作或 review 行为。强制推送、草稿 PR、合并策略及 PR instructions 保持禁用。
+- 偏好页 repository/store/Compose 聚焦测试通过 9/9；路由回归通过 44 个 desktop 与 12 个 shared 测试（`/tmp/harness-r3-route-tests-20261123-v2.log`）。
+- 使用真实 `HarnessApp` 路由、内存 store 和 2554 × 1317、DPR 1 的浅色环境完成三态实际导出；证据在 `/tmp/kmp-harness-harness96-r3.10OvUkEb/actual-final`。原版 manifest/image hashes 已核验，reference 未修改。离线 report-only verifier 返回 `DIFF`（exit 1），报告为 `/tmp/kmp-harness-harness96-r3.10OvUkEb/report-final-verified/report.json`：实际根为 2223 × 1313，对照根为 2210 × 1269；坐标/尺寸差异未通过，裁剪尺寸不同，故像素不可比较、没有 pixel ratio。实际导出了 branch-prefix hover/focus；force push、draft PR、PR instructions 已验证为禁用。这里的 focus 不代表 `focus-visible`。
+- 偏好页随后将五项偏好收进同一张带分隔线的卡片，并将提交和 PR 指令拆为独立小节。编辑、保存失败后重试、独立路由回返和三态实际导出均经定向验证（3 个 JVM 用例各通过 1/1）；Node 回归通过 42/42。新证据在 `/tmp/harness-git-geometry.QzM3ky30/verified-actual`，未改变基线或 verifier；`verified-report/report.json` 仍返回 `DIFF`（exit 1；30/66）。五个测量部件的宽高均在容差内；两块指令输入区的绝对 y 差由约 101/158 px 降至 12/20 px，但根尺寸及根内相对坐标仍未通过。此采样无生产桌面标题栏，导航宽度也未与参考配对；三态裁剪尺寸不同，不能作像素比较。
+- 原生窗口三态导出：`GitPreferencesReplicaExportTest.exportNativeGitPreferencesStates` 通过生产 `DesktopHarnessWindow` 和真实账户 → Settings → Git 导航，断言 Git 项选中、标题栏 44dp、导航栏 288dp；使用窗口内 Compose `GraphicsLayer` 子树图像，不再截取桌面 Robot 像素。live semantics 读取在 EDT 上执行，截图仅由实测 root 范围裁剪；焦点、hover 与禁用状态均断言，输出证据目录为 0700，并校验图像尺寸和内容。定向 JVM 测试通过 1/1。证据 `/tmp/harness-git-preferences-owned-layer-actual-r2-20261124/`，报告 `/tmp/harness-git-preferences-owned-layer-report-20261124/report.json`，实际 manifest SHA-256 `efeeb22730efc33b0a353f710d36e7928898e2eda6bbb2a576ae46d309166b73`；原版 manifest SHA-256 `652e70609585d60821b12b95ca3e4be546a33023fa64ddb700e058471544f47e`，verifier 未变（SHA-256 `d5740116362bfb29cddc047ccc7ee9de858c07e29bcf83e01d8ee3218cb18edd`）。离线对照仍 `DIFF`（exit 1；36/66）：root `(340,45;2210×1268)` 对参考 `(340,44;2210×1269)`；root 与五个部件的宽高在 1px 容差内。其余 30 项均为 root-relative 位置：五部件 x 均偏右 5px；y 相对参考分别低约 41、43、43、32、24px。三态裁剪图为 2210×1268，参考图为 2210×1269，像素均不可比较；视口规格为 2554×1317、DPR 1。此为生产窗口中的 Compose 子树组件证据，不是 OS 完整窗口截图；report-only 对照不是通过。当前 manifest 未绑定源码或构建 digest，故不主张可复现构建产物的密码学来源。
+- 原生对齐复测：仅 Git 偏好页将顶部留白由 73dp 调为 32dp、卡片与指令区的纵向间距由 40dp 调为 48dp；其他表单保持原默认值。加载重试测试先滚动到按钮并等待 repository 完成加载，仍断言编辑在重试成功后才启用；240dp 窄栏前缀宽度为 `240 − 32 − 34 = 174dp`，修正旧断言。定向 UI 通过 3/3，原生三态导出通过 1/1。原 verifier 复验为 `DIFF`（exit 1；45/66，较 36/66 多 9 项）：分支前缀和两块指令区的根内 y 已在容差内，剩余 21 项为五部件统一偏右 5px、force push 和 draft PR 分别偏下约 1.59px 和 2.03px（三态相同）。组件裁剪高仍为 1268px，对照 1269px，三态像素不可比较。实际证据 `/tmp/harness-git-align-native-actual-r1-20261124/`，报告 `/tmp/harness-git-align-native-report-r1-20261124/report.json`；未改原基线或 verifier。
+- Changes 工具栏已添加 28dp「自动换行」控件，并由面板持有单一 wrap 状态，在 clean/empty 面板和出现 patch 后共用；R1 probe 只记录该控件存在，不声称 WorkingTree fixture 匹配分支比较基线。新增交互测试覆盖 clean→populated 和不触发 Git 修改的预期，但**测试未执行**：APFS 源码副本已编译 `desktop` 与 `shared` 等生产模块，Amper 随后在测试开始前因 telemetry 连接 `127.0.0.1:1` 失败退出 1，无测试计数（日志 `/tmp/harness-r4-wrap-final/jvm.log`）。因此目前仅能确认生产模块编译；wrap 行为无测试验证。
+- 该 Settings 实际导出不是完整窗口验收，不改变上表记录的历史 R1 probe 结果。Changes 分支比较仍未实现或配对；不得用现有 WorkingTree/Index diff 代替原版分支比较空态。HARNESS-96 仍未关闭。
 
 ## 采集、导出与离线验收
 

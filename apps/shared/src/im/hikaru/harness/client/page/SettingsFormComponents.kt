@@ -21,20 +21,33 @@ import im.hikaru.harness.ui.foundation.*
 
 /** Shared geometry derived from the native Settings section and nested rows. */
 @Composable
-public fun SettingsFormFrame(title: String, testTag: String, content: @Composable ColumnScope.() -> Unit) {
+public fun SettingsFormFrame(
+    title: String,
+    testTag: String,
+    pageTopPadding: androidx.compose.ui.unit.Dp = HarnessTokens.Control.SettingsPageTopPadding,
+    pageTrailingGutter: androidx.compose.ui.unit.Dp = 0.dp,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The shell owns centering; pages only add an inset when the content column is narrow.
         val narrowContent = maxWidth < HarnessTokens.Control.SettingsContentMaxWidth
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(top = HarnessTokens.Control.SettingsPageTopPadding, bottom = HarnessTokens.Spacing.Seven),
+                .padding(top = pageTopPadding, bottom = HarnessTokens.Spacing.Seven),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val columnModifier = when {
+                narrowContent -> Modifier.widthIn(max = HarnessTokens.Control.SettingsContentMaxWidth).fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                pageTrailingGutter > 0.dp -> Modifier.requiredWidth(HarnessTokens.Control.SettingsContentMaxWidth)
+                    .offset(x = -(pageTrailingGutter / 2))
+                else -> Modifier.widthIn(max = HarnessTokens.Control.SettingsContentMaxWidth).fillMaxWidth()
+            }
             Column(
-                Modifier.widthIn(max = HarnessTokens.Control.SettingsContentMaxWidth).fillMaxWidth()
+                columnModifier
                     // A stable geometry anchor for the shared page frame: the contract test measures this
-                    // node against the Shell's own main content column.
-                    .then(if (narrowContent) Modifier.padding(horizontal = 16.dp) else Modifier)
+                    // node against the Shell's own main content column. A trailing viewport gutter shifts
+                    // the centered capped column by half its measured width.
                     .semantics { this.testTag = testTag + "-column" },
                 verticalArrangement = Arrangement.spacedBy(32.dp),
             ) {

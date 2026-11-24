@@ -329,9 +329,16 @@ public class HarnessTabStripState(
 public val HarnessNewTabPage: HarnessWorkspaceTab =
     HarnessWorkspaceTab("new-tab", "新标签页", PageId.NewTab)
 
-/** The 变更 tool page: the repository's own changes, which is the Settings Git page. */
+/** The explicit repository-operations subdestination within Settings > Git. */
+internal val GitRepositoryOperationsPage = PageId.Settings(SettingsSection.Git, childTab = "repository-operations")
+
+/** The 变更 tool page opens repository operations, not Git preferences. */
 public val HarnessChangesPage: HarnessWorkspaceTab =
-    HarnessWorkspaceTab("changes", "变更", PageId.Settings(SettingsSection.Git))
+    HarnessWorkspaceTab("changes", "变更", GitRepositoryOperationsPage)
+
+/** Older Changes tab entries used the then-default Git settings route. */
+internal fun HarnessWorkspaceTab.resolvedPage(): PageId? =
+    if (id == HarnessChangesPage.id && page == PageId.Settings(SettingsSection.Git)) GitRepositoryOperationsPage else page
 
 /**
  * The side panel's tool pages, as this client can draw them: 新标签页 and 变更. 终端 / 文件 / 侧边聊天 are

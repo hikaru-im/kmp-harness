@@ -40,6 +40,7 @@ class LocalServiceTransportInteractionTest {
                 setContent { HarnessApp(connection, account = account, initialDestination = HarnessDestination.Settings,
                     connectionTransport = transport, gitBackend = backend, gitInitialCwd = "/test-repository") }
                 onNodeWithTag("settings-row-git").performClick()
+                onNodeWithTag("settings:git:repository-operations").performClick()
                 onNodeWithTag("git-repository-root").assertTextEquals("/test-repository")
                 runOnIdle {
                     assertTrue(backend.reads.get() > 0)
