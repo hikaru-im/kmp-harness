@@ -30,7 +30,7 @@ import kotlin.test.*
 @OptIn(ExperimentalTestApi::class)
 class LocalServiceTransportInteractionTest {
     @Test
-    fun explicitLocalUsesGitWithAccountButRelayWithSameHostCannotReadIt() =
+    fun explicitLocalUsesWorktreesWithAccountButRelayWithSameHostCannotReadIt() =
         runSkikoComposeUiTest(size = Size(1440f, 900f)) {
             val account = transportTestAccount()
             val backend = TransportRecordingGit()
@@ -39,8 +39,7 @@ class LocalServiceTransportInteractionTest {
             try {
                 setContent { HarnessApp(connection, account = account, initialDestination = HarnessDestination.Settings,
                     connectionTransport = transport, gitBackend = backend, gitInitialCwd = "/test-repository") }
-                onNodeWithTag("settings-row-git").performClick()
-                onNodeWithTag("settings:git:repository-operations").performClick()
+                onNodeWithTag("settings-row-worktrees").performClick()
                 onNodeWithTag("git-repository-root").assertTextEquals("/test-repository")
                 runOnIdle {
                     assertTrue(backend.reads.get() > 0)

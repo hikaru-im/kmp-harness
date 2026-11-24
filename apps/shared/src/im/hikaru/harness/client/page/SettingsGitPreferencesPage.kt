@@ -45,7 +45,6 @@ import im.hikaru.harness.client.settings.GitPreferencesRepository
 import im.hikaru.harness.client.settings.GitPreferencesState
 import im.hikaru.harness.client.settings.GitReviewDelivery
 import im.hikaru.harness.ui.foundation.HarnessButton
-import im.hikaru.harness.ui.foundation.HarnessButtonVariant
 import im.hikaru.harness.ui.foundation.HarnessSwitch
 import im.hikaru.harness.ui.foundation.HarnessText
 import im.hikaru.harness.ui.foundation.HarnessTokens
@@ -53,12 +52,17 @@ import kotlinx.coroutines.launch
 
 private const val Tag = "settings:git:preferences"
 
+/** Bind once per application root, outside the settings route, so page navigation cannot cancel saves. */
+@Composable
+public fun GitPreferencesAutosave(repository: GitPreferencesRepository?) {
+    LaunchedEffect(repository) { repository?.autosave() }
+}
+
 /** Edits remembered preferences only; this page never runs Git or creates a pull request. */
 @Composable
 public fun SettingsGitPreferencesPage(
     repository: GitPreferencesRepository?,
     modifier: Modifier = Modifier,
-    onOpenRepositoryOperations: (() -> Unit)? = null,
 ) {
     val state = if (repository != null) repository.state.collectAsState().value else GitPreferencesState(loading = false)
     val scope = rememberCoroutineScope()
@@ -144,34 +148,29 @@ public fun SettingsGitPreferencesPage(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when {
                         state.loadFailed -> PreferenceError("读取 Git 偏好失败")
-                        state.saveFailed -> PreferenceError("保存 Git 偏好失败")
+                        state.saveFailed -> PreferenceError("保存 Git 偏好失败，修改已保留")
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
                         horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (state.loadFailed) {
-                            HarnessButton("重试", { scope.launch { repository.load() } }, testTag = "$Tag:retry-load")
-                        } else {
-                            HarnessButton(
-                                text = when {
-                                    state.saving -> "正在保存…"
-                                    state.saveFailed -> "重试保存"
-                                    else -> "保存"
-                                },
-                                onClick = { scope.launch { repository.save() } },
-                                enabled = state.canSave,
-                                testTag = "$Tag:save",
+                        when {
+                            state.loadFailed -> HarnessButton("重试", { scope.launch { repository.load() } }, testTag = "$Tag:retry-load")
+                            state.saveFailed -> HarnessButton(
+                                "重试保存", { repository.retrySave() }, testTag = "$Tag:retry-save",
                             )
+                            state.saving -> HarnessText("正在保存…", Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                testTag = "$Tag:saving"
+                            }, color = HarnessTokens.Colors.TextMuted)
+                            state.canSave -> HarnessText("等待自动保存…", Modifier.semantics {
+                                liveRegion = LiveRegionMode.Polite
+                                testTag = "$Tag:autosave-pending"
+                            }, color = HarnessTokens.Colors.TextMuted)
                         }
                     }
                 }
-            }
-            if (onOpenRepositoryOperations != null) {
-                HarnessButton(
-                    "仓库操作", onOpenRepositoryOperations,
-                    variant = HarnessButtonVariant.Ghost, testTag = "settings:git:repository-operations",
-                )
             }
         }
     }

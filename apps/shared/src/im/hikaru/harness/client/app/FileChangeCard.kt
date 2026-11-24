@@ -27,6 +27,7 @@ internal fun FileChangeCard(
     files: List<FileChangeContent>,
     tag: String,
     onOpenInGit: ((path: String) -> Unit)? = null,
+    canOpenPathInGit: (String) -> Boolean = { true },
 ) {
     if (files.isEmpty()) return
     val ordered = remember(files) { files.sortedBy { it.path } }
@@ -53,7 +54,7 @@ internal fun FileChangeCard(
         }
         ordered.forEach { file ->
             key(file.path) {
-                FileChangeRow(file, tag, file.path in expanded, onOpenInGit) { open ->
+                FileChangeRow(file, tag, file.path in expanded, onOpenInGit?.takeIf { canOpenPathInGit(file.path) }) { open ->
                     expanded = if (open) expanded + file.path else expanded - file.path
                 }
             }

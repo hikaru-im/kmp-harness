@@ -9,16 +9,21 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
+import im.hikaru.harness.client.page.GitPreferencesAutosave
 import im.hikaru.harness.client.page.SettingsGitPreferencesPage
 import im.hikaru.harness.ui.foundation.HarnessTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 
 @OptIn(ExperimentalTestApi::class)
 class GitPreferencesPageInteractionTest {
@@ -26,8 +31,7 @@ class GitPreferencesPageInteractionTest {
     fun rendersSevenControlsAndRetriesSavingTheEditedPreferences() = runSkikoComposeUiTest(size = Size(2210f, 1268f)) {
         val store = TestStore()
         val repository = GitPreferencesRepository(store)
-        var repositoryOpens = 0
-        setContent { HarnessTheme { SettingsGitPreferencesPage(repository, onOpenRepositoryOperations = { repositoryOpens++ }) } }
+        setContent { HarnessTheme { GitPreferencesAutosave(repository); SettingsGitPreferencesPage(repository) } }
 
         onNodeWithTag(Tag).assertExists()
         onNodeWithText("新分支的名称前缀").assertExists()
@@ -46,46 +50,97 @@ class GitPreferencesPageInteractionTest {
         for (unsupported in listOf("merge-strategy", "force-push", "draft-pr", "pr-instructions")) {
             onNodeWithTag("$Tag:$unsupported").assertIsNotEnabled()
         }
-        val save = onNodeWithTag("$Tag:save").assertIsNotEnabled()
+        assertEquals(0, onAllNodesWithTag("$Tag:save").fetchSemanticsNodes().size)
         prefix.performTextReplacement("topic/")
         onNodeWithTag("$Tag:review-delivery").performClick()
         onNodeWithText("单独").performClick()
         onNodeWithTag("$Tag:commit-instructions").assertIsEnabled().performTextReplacement("Explain why.\nList tests.")
-        save.performScrollTo().assertIsEnabled().performClick()
-        waitForIdle()
-        onNodeWithText("保存 Git 偏好失败").performScrollTo().assertExists()
-        onNodeWithText("重试保存").performScrollTo().assertExists()
+        waitUntil(timeoutMillis = 5_000) { repository.state.value.saveFailed }
+        onNodeWithText("保存 Git 偏好失败，修改已保留").performScrollTo().assertExists()
+        onNodeWithTag("$Tag:retry-save").performScrollTo().assertIsEnabled()
         runOnIdle {
             assertEquals(GitPreferences(), store.value)
+            assertEquals(GitPreferences("topic/", GitReviewDelivery.Separate, "Explain why.\nList tests."), repository.state.value.draft)
             store.failWrite = false
         }
-        save.performClick()
-        save.assertIsNotEnabled()
+        onNodeWithTag("$Tag:retry-save").performClick()
+        waitUntil(timeoutMillis = 5_000) { !repository.state.value.saving && !repository.state.value.canSave }
         runOnIdle { assertEquals(GitPreferences("topic/", GitReviewDelivery.Separate, "Explain why.\nList tests."), store.value) }
 
-        onNodeWithTag("settings:git:repository-operations").performScrollTo().performClick()
-        runOnIdle { assertEquals(1, repositoryOpens) }
+        assertEquals(0, onAllNodesWithTag("settings:git:repository-operations").fetchSemanticsNodes().size)
     }
 
     @Test
     fun rendersLoadFailureAndEnablesEditingOnlyAfterRetry() = runSkikoComposeUiTest(size = Size(1000f, 900f)) {
         val store = TestStore().apply { failRead = true }
         val repository = GitPreferencesRepository(store)
-        setContent { HarnessTheme { SettingsGitPreferencesPage(repository) } }
+        setContent { HarnessTheme { GitPreferencesAutosave(repository); SettingsGitPreferencesPage(repository) } }
 
         onNodeWithTag("$Tag:branch-prefix").assertIsNotEnabled()
         onNodeWithText("读取 Git 偏好失败").assertExists()
         runOnIdle { store.failRead = false }
         onNodeWithTag("$Tag:retry-load").performScrollTo().performClick()
-        mainClock.advanceTimeUntil(timeoutMillis = 5_000) { repository.state.value.loaded }
+        waitUntil(timeoutMillis = 5_000) { repository.state.value.loaded }
         onNodeWithTag("$Tag:branch-prefix").assertIsEnabled()
-        onNodeWithTag("$Tag:save").assertIsNotEnabled()
+        assertEquals(0, onAllNodesWithTag("$Tag:save").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun supportedEditsPersistAutomaticallyWithoutSaveControl() = runSkikoComposeUiTest(size = Size(1200f, 900f)) {
+        val store = TestStore().apply { failWrite = false }
+        val repository = GitPreferencesRepository(store)
+        setContent { HarnessTheme { GitPreferencesAutosave(repository); SettingsGitPreferencesPage(repository) } }
+
+        assertEquals(0, onAllNodesWithTag("$Tag:save").fetchSemanticsNodes().size)
+        onNodeWithTag("$Tag:branch-prefix").performTextReplacement("auto/")
+        waitUntil(timeoutMillis = 5_000) { store.value.branchPrefix == "auto/" }
+        onNodeWithTag("$Tag:review-delivery").performClick()
+        onNodeWithText("单独").performClick()
+        waitUntil(timeoutMillis = 5_000) { store.value.reviewDelivery == GitReviewDelivery.Separate }
+        onNodeWithTag("$Tag:commit-instructions").performScrollTo().performTextReplacement("Use the saved instruction.")
+        waitUntil(timeoutMillis = 5_000) { store.value.commitInstructions == "Use the saved instruction." }
+        assertEquals(GitPreferences("auto/", GitReviewDelivery.Separate, "Use the saved instruction."), store.value)
+    }
+
+    @Test
+    fun suspendingAutosaveSurvivesRecompositionAndPersistsEditsMadeDuringTheWrite() = runSkikoComposeUiTest(size = Size(1200f, 900f)) {
+        val store = TestStore().apply { failWrite = false; gate = CompletableDeferred() }
+        val repository = GitPreferencesRepository(store)
+        setContent { HarnessTheme { GitPreferencesAutosave(repository); SettingsGitPreferencesPage(repository) } }
+
+        onNodeWithTag("$Tag:branch-prefix").performTextReplacement("in-flight/")
+        waitUntil(timeoutMillis = 5_000) { repository.state.value.saving }
+        onNodeWithTag("$Tag:branch-prefix").assertIsEnabled().performTextReplacement("latest/")
+        runOnIdle { store.gate!!.complete(Unit) }
+        waitUntil(timeoutMillis = 5_000) { !repository.state.value.saving && repository.state.value.saved.branchPrefix == "latest/" }
+        assertEquals(listOf("in-flight/", "latest/"), store.writes.map { it.branchPrefix })
+    }
+
+    @Test
+    fun pendingDebounceSurvivesLeavingTheSettingsPage() = runSkikoComposeUiTest(size = Size(1200f, 900f)) {
+        val store = TestStore().apply { failWrite = false }
+        val repository = GitPreferencesRepository(store)
+        val showSettings = mutableStateOf(true)
+        setContent {
+            HarnessTheme {
+                GitPreferencesAutosave(repository)
+                if (showSettings.value) SettingsGitPreferencesPage(repository)
+            }
+        }
+
+        onNodeWithTag("$Tag:branch-prefix").performTextReplacement("left-page/")
+        runOnIdle {
+            assertEquals(GitPreferences(), store.value)
+            showSettings.value = false
+        }
+        waitUntil(timeoutMillis = 5_000) { store.value.branchPrefix == "left-page/" }
+        assertEquals("left-page/", repository.state.value.saved.branchPrefix)
     }
 
     @Test
     fun prefixShrinksToFitAConstrainedSettingsColumn() = runSkikoComposeUiTest(size = Size(240f, 900f)) {
         val repository = GitPreferencesRepository(MemoryGitPreferencesStore())
-        setContent { HarnessTheme { SettingsGitPreferencesPage(repository) } }
+        setContent { HarnessTheme { GitPreferencesAutosave(repository); SettingsGitPreferencesPage(repository) } }
 
         onNodeWithTag("$Tag:branch-prefix")
             .assertIsEnabled()
@@ -98,6 +153,8 @@ class GitPreferencesPageInteractionTest {
         var value = GitPreferences()
         var failRead = false
         var failWrite = true
+        var gate: CompletableDeferred<Unit>? = null
+        val writes = mutableListOf<GitPreferences>()
 
         override suspend fun read(): GitPreferences {
             check(!failRead)
@@ -105,7 +162,9 @@ class GitPreferencesPageInteractionTest {
         }
 
         override suspend fun write(preferences: GitPreferences) {
+            gate?.await()
             check(!failWrite)
+            writes.add(preferences)
             value = preferences
         }
     }

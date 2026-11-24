@@ -60,6 +60,9 @@ public fun GitChangesPanel(
     onRequestPreviews: (List<String>) -> Unit = {},
     onStageChange: (GitStageAction, String) -> Unit = { _, _ -> },
     onHunkStageChange: (GitStageAction, String, String) -> Unit = { _, _, _ -> },
+    revealPath: String? = null,
+    onRevealConsumed: () -> Unit = {},
+    unavailableReason: String? = null,
 ) {
     val filter = state.changeFilter
     val ready = (state.status as? GitRead.Ready<GitStatusSnapshot>)?.value
@@ -70,6 +73,10 @@ public fun GitChangesPanel(
     // Wrap is a view preference, independent of the current source, patch and content state.
     val wrapState = remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().testTag("git-changes-panel")) {
+        if (unavailableReason != null) {
+            GitChangesError(unavailableReason, refresh = null)
+            return@Column
+        }
         GitChangesHeader(state, ready?.changes.orEmpty(), document, onSelectFilter, onSelectSource,
             onSelectPath = { selectedPath = it }, onRefresh, wrapState.value, { wrapState.value = it })
         when (val content = gitChangesContent(state)) {
@@ -100,8 +107,12 @@ public fun GitChangesPanel(
                     }
                 }
                 Box(Modifier.fillMaxWidth().weight(1f)) {
-                    GitChangesDiff(state, document, onRefresh, onRequestPreviews, selectedPath,
-                        onRevealConsumed = { selectedPath = null },
+                    GitChangesDiff(state, document, onRefresh, onRequestPreviews,
+                        revealPath = revealPath ?: selectedPath,
+                        onRevealConsumed = {
+                            selectedPath = null
+                            if (revealPath != null) onRevealConsumed()
+                        },
                         onHunkStageChange = onHunkStageChange,
                         wrapState = wrapState)
                 }

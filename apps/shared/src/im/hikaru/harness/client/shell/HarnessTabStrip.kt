@@ -17,6 +17,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
  */
 public data class HarnessWorkspaceTab(val id: String, val title: String, val page: PageId? = null)
 
+/** Reject former repository operations destinations rather than rendering Git preferences under a Changes label. */
+internal val HarnessWorkspaceTab.isRetiredRepositoryTab: Boolean
+    get() = page is PageId.Settings && page.section == SettingsSection.Git &&
+        (id == "changes" || page.childTab == "repository-operations")
+
 /**
  * The side panel's layout. The two panes are not two tabs: one is the **conversation**, which is not a
  * tab at all, and the other is the **side panel**, which is the thing that holds tabs.
@@ -50,17 +55,20 @@ public class HarnessTabStripState(
     initialActive: String,
     initialConversation: PageId? = PageId.Home,
 ) {
+    private val normalizedTabs = initialTabs.filterNot(HarnessWorkspaceTab::isRetiredRepositoryTab)
+    private val normalizedActive = initialActive.takeIf { id -> normalizedTabs.any { it.id == id } }
+        ?: normalizedTabs.firstOrNull()?.id.orEmpty()
+
     init {
         require(initialTabs.map { it.id }.distinct().size == initialTabs.size)
-        require(initialTabs.isEmpty() || initialTabs.any { it.id == initialActive })
     }
 
-    /** The side panel's tabs, in strip order. */
-    public var tabs: List<HarnessWorkspaceTab> by mutableStateOf(initialTabs)
+    /** The side panel's tabs, in strip order; retired repository routes are discarded at restore time. */
+    public var tabs: List<HarnessWorkspaceTab> by mutableStateOf(normalizedTabs)
         private set
 
     /** The side panel's selected tab. */
-    public var activeId: String by mutableStateOf(initialActive)
+    public var activeId: String by mutableStateOf(normalizedActive)
         private set
 
     /** How the side panel is laid out against the conversation. */
@@ -191,7 +199,7 @@ public class HarnessTabStripState(
         fullViewShowsChat = false
     }
 
-    private var history: List<String> by mutableStateOf(listOf(initialActive).filter { id -> initialTabs.any { it.id == id } })
+    private var history: List<String> by mutableStateOf(listOf(normalizedActive).filter { it.isNotEmpty() })
     private var historyIndex: Int by mutableStateOf(history.lastIndex)
     private var nextTabNumber = 1
     public val canGoBack: Boolean get() = historyIndex > 0
@@ -250,6 +258,7 @@ public class HarnessTabStripState(
     }
 
     public fun add(tab: HarnessWorkspaceTab) {
+        if (tab.isRetiredRepositoryTab) return
         // Opening a tool that is already up brings its tab forward rather than adding a second copy of
         // it, which is what the reference does when the same tool is chosen twice.
         if (tabs.any { it.id == tab.id }) {
@@ -329,24 +338,9 @@ public class HarnessTabStripState(
 public val HarnessNewTabPage: HarnessWorkspaceTab =
     HarnessWorkspaceTab("new-tab", "新标签页", PageId.NewTab)
 
-/** The explicit repository-operations subdestination within Settings > Git. */
-internal val GitRepositoryOperationsPage = PageId.Settings(SettingsSection.Git, childTab = "repository-operations")
-
-/** The 变更 tool page opens repository operations, not Git preferences. */
+/** One workspace tool, scoped at render time to the active conversation rather than a stored repo. */
 public val HarnessChangesPage: HarnessWorkspaceTab =
-    HarnessWorkspaceTab("changes", "变更", GitRepositoryOperationsPage)
-
-/** Older Changes tab entries used the then-default Git settings route. */
-internal fun HarnessWorkspaceTab.resolvedPage(): PageId? =
-    if (id == HarnessChangesPage.id && page == PageId.Settings(SettingsSection.Git)) GitRepositoryOperationsPage else page
-
-/**
- * The side panel's tool pages, as this client can draw them: 新标签页 and 变更. 终端 / 文件 / 侧边聊天 are
- * tool pages the reference also lists and this client has no surface for, so they are not here. Used by
- * the tests to name the tabs they open with; a real window starts with none of them (see
- * [rememberHarnessTabStripState]).
- */
-public val HarnessFixtureTabs: List<HarnessWorkspaceTab> = listOf(HarnessNewTabPage, HarnessChangesPage)
+    HarnessWorkspaceTab("changes", "变更", PageId.Changes)
 
 /**
  * The tab the pane being composed holds, provided by the region around each pane's surface. The

@@ -97,6 +97,8 @@ import im.hikaru.harness.client.git.GitDiffRequest
 import im.hikaru.harness.client.git.GitDiffSource
 import im.hikaru.harness.client.git.GitChangeFilter
 import im.hikaru.harness.client.git.GitChangesPanel
+import im.hikaru.harness.client.git.gitPreviewPathIsSafe
+import im.hikaru.harness.client.git.filter
 import im.hikaru.harness.client.git.GitDiffSnapshot
 import im.hikaru.harness.client.git.diffSource
 import im.hikaru.harness.client.git.GitFailure
@@ -110,7 +112,6 @@ import im.hikaru.harness.client.git.GitState
 import im.hikaru.harness.client.git.GitBranch
 import im.hikaru.harness.client.git.GitWorktree
 import im.hikaru.harness.client.git.ManagedWorktreeChatArchiveReceipt
-import im.hikaru.harness.client.git.SettingsGitPage
 import im.hikaru.harness.client.git.WorktreesPage
 import im.hikaru.harness.client.summary.ThreadSummaryPanel
 import im.hikaru.harness.client.summary.ThreadSummarySectionExpandedStatePrefix
@@ -121,6 +122,7 @@ import im.hikaru.harness.client.summary.ThreadSummaryActivityKind
 import im.hikaru.harness.client.summary.threadSummaryEnvironment
 import im.hikaru.harness.client.summary.threadSummaryScheduledTasks
 import im.hikaru.harness.client.page.SettingsFormFrame
+import im.hikaru.harness.client.page.GitPreferencesAutosave
 import im.hikaru.harness.client.page.SettingsGitPreferencesPage
 import im.hikaru.harness.ui.slot.SlotOutlet
 import im.hikaru.harness.ui.slot.UiSnapshot
@@ -205,10 +207,9 @@ import im.hikaru.harness.client.scheduling.ScheduledTaskSort
 import im.hikaru.harness.client.scheduling.ScheduledTaskStatus
 import im.hikaru.harness.client.scheduling.ScheduledValidationContext
 import im.hikaru.harness.client.scheduling.UnavailableScheduledStore
-import im.hikaru.harness.client.shell.GitRepositoryOperationsPage
-import im.hikaru.harness.client.shell.HarnessChangesPage
-import im.hikaru.harness.client.shell.resolvedPage
+import im.hikaru.harness.client.shell.isRetiredRepositoryTab
 import im.hikaru.harness.client.shell.LocalHarnessPaneTab
+import im.hikaru.harness.client.shell.HarnessChangesPage
 import im.hikaru.harness.client.shell.LocalHarnessTabStrip
 import im.hikaru.harness.client.shell.NavigationState
 import im.hikaru.harness.client.shell.NavigatorPreferredWidth
@@ -317,6 +318,7 @@ public fun HarnessApp(
     onOpenQuickChat: (() -> Unit)? = null,
     globalHotkeyController: GlobalHotkeyController? = null,
 ) {
+    GitPreferencesAutosave(gitPreferencesRepository)
     val appearance = appearanceRepository ?: remember {
         val initial = AppearanceSettings(mode = AppearanceMode.from(themeMode))
         AppearanceRepository(MemoryAppearanceStore(initial), initial)
@@ -542,7 +544,6 @@ public fun HarnessApp(
     // there is exactly one conversation in a window whatever the layout: the one `conversation` holds, in
     // the pane the shell draws its own page into. That is why the window no longer needs a second
     // controller for the other half.
-    val paneStrip = LocalHarnessTabStrip.current
     val localProjects = remember(conversationScope, localProjectRepository) {
         LocalProjectsController(conversationScope, localProjectRepository)
     }
@@ -1089,9 +1090,6 @@ public fun HarnessApp(
         }
         tabStripState?.selectConversation(target)
     }
-    // A transcript file-change card asks the Git page to reveal one path; the request is one-shot, so
-    // the page clears it as soon as it has scrolled the matching file open.
-    var gitRevealPath by remember { mutableStateOf<String?>(null) }
     // Selecting a side panel tab does not navigate — that is the whole point of the split, and why the
     // conversation is not a tab — so the shell only has to follow the *conversation* the strip reports,
     // which is the page the navigator and every in-page gesture also move.
@@ -1331,6 +1329,32 @@ public fun HarnessApp(
     LaunchedEffect(panelController, panelOwner) { panelController.bind(panelOwner) }
     // Hide the old owner's panel before the binding effect publishes the next snapshot.
     val panels = if (panelController.isBoundTo(panelOwner)) observedPanels else null
+    val panelThread = (page as? PageId.Thread)?.threadId?.let(::SessionId)
+    val threadOwnsPanel = panels != null && panelThread != null &&
+        conversationState.selectedSessionId == panelThread && conversationState.host == conversationHost &&
+        conversationState.connected
+    val threadGitRepository = (gitState.repository as? GitRead.Ready<GitRepository>)?.value?.takeIf {
+        threadOwnsPanel && gitThreadCwd != null && gitState.selectedCwd == gitThreadCwd &&
+            gitBinding?.access == GitAccess.LocalReadOnly && it.binding == gitBinding
+    }
+    // A request can only be created and consumed by this exact thread/Host/repository incarnation.
+    val revealScope = threadGitRepository?.let { ThreadGitRevealScope(requireNotNull(panelOwner), requireNotNull(panels).ownerGeneration, gitThreadCwd, it) }
+    val latestRevealScope by rememberUpdatedState(revealScope)
+    var gitRevealPath by remember(revealScope) { mutableStateOf<String?>(null) }
+    val currentThreadGit = {
+        val current = git.state.value
+        val active = conversation.state.value
+        threadOwnsPanel && panelController.isBoundTo(panelOwner) && navigation.currentPage == page &&
+            panelController.state.value?.ownerGeneration == panels?.ownerGeneration &&
+            active.host == conversationHost && active.connected && active.selectedSessionId == panelThread &&
+            active.sessions.firstOrNull { it.id == panelThread }?.cwd == gitThreadCwd &&
+            current.binding == gitBinding && current.selectedCwd == gitThreadCwd && gitThreadCwd != null
+    }
+    // The workspace tool follows the active conversation; it never stores a repository snapshot.
+    // With no active thread it stays open and shows unavailable content, not a previous cwd.
+    val openWorkspaceChanges: (() -> Unit)? = tabStripState?.let { strip ->
+        { strip.add(HarnessChangesPage) }
+    }
     val ptyController = remember(conversationScope, terminalLaunchProvider) {
         im.hikaru.harness.client.panels.PtyTerminalController(conversationScope, terminalLaunchProvider)
     }
@@ -1368,6 +1392,54 @@ public fun HarnessApp(
             }
         }
     }
+    val workspaceChangesContent: @Composable () -> Unit = {
+        key(panelOwner, panels?.ownerGeneration, gitThreadCwd, gitBinding) {
+            val dockState = gitState.takeIf { threadOwnsPanel && gitThreadCwd != null && it.selectedCwd == gitThreadCwd }
+                ?: GitState(binding = gitBinding)
+            LaunchedEffect(git, dockState.repository, dockState.changeFilter, page) {
+                if (dockState.repository !is GitRead.Ready || !currentThreadGit()) return@LaunchedEffect
+                if ((gitState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request?.source ==
+                    gitState.changeFilter.diffSource) return@LaunchedEffect
+                git.refreshReviewDiff()
+            }
+            GitChangesPanel(
+                state = dockState,
+                unavailableReason = if (!threadOwnsPanel || gitThreadCwd == null)
+                    "当前没有可用的会话工作目录。" else null,
+                onSelectFilter = { filter ->
+                    if (currentThreadGit()) {
+                        git.selectChangeFilter(filter)
+                        git.refreshReviewDiff()
+                    }
+                },
+                onSelectSource = { source ->
+                    if (currentThreadGit()) {
+                        git.selectChangeFilter(if (source == GitDiffSource.Index) GitChangeFilter.Staged else GitChangeFilter.Unstaged)
+                        git.refreshReviewDiff()
+                    }
+                },
+                // `codex.review.refreshGitQueries` re-reads status, branches, diff and the review
+                // half in one pass; it is the controller's existing read-only refresh.
+                onRefresh = { if (currentThreadGit()) git.refresh() },
+                onRequestPreviews = { paths -> if (currentThreadGit()) git.refreshPreviewFiles(paths) },
+                onStageChange = { action, path ->
+                    if (currentThreadGit()) when (action) {
+                        GitStageAction.Stage -> git.stageFile(path)
+                        GitStageAction.Unstage -> git.unstageFile(path)
+                    }
+                },
+                onHunkStageChange = { action, path, patch ->
+                    if (currentThreadGit()) when (action) {
+                        GitStageAction.Stage -> git.stageHunk(path, patch)
+                        GitStageAction.Unstage -> git.unstageHunk(path, patch)
+                    }
+                },
+                revealPath = gitRevealPath,
+                onRevealConsumed = { gitRevealPath = null },
+            )
+
+        }
+    }
     val contextPanel: (@Composable () -> Unit)? = panels?.takeIf { it.openTabs.isNotEmpty() }?.let { state ->
         { ThreadPanels(state, onAction = panelController::dispatch,
             onRefreshOverview = { panelController.refreshOverview() },
@@ -1377,46 +1449,9 @@ public fun HarnessApp(
             onTerminalEof = { key -> panelController.operateTerminal(key, im.hikaru.harness.client.panels.TerminalOperationKind.Eof) },
             onTerminalCancel = { key -> panelController.operateTerminal(key, im.hikaru.harness.client.panels.TerminalOperationKind.Cancel) },
             ptyController = ptyController, ptyState = ptyState,
-            // GIT-01 review tab: a read-only projection of the app-owned GitController. The review
-            // diff is its own read slot (`refreshReviewDiff`), so opening this tab or switching its
-            // stage filter never rewrites the Settings → Git page's diff source. File-level staging
-            // uses the controller's fenced index-only API; the tab never commits, checks out or
-            // creates a worktree.
-            changesContent = {
-                LaunchedEffect(git, gitState.selectedCwd, gitState.changeFilter, page) {
-                    if (gitState.unavailableReason != null || gitState.repository !is GitRead.Ready) return@LaunchedEffect
-                    if ((gitState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request?.source ==
-                        gitState.changeFilter.diffSource) return@LaunchedEffect
-                    git.refreshReviewDiff()
-                }
-                GitChangesPanel(
-                    state = gitState,
-                    onSelectFilter = { filter ->
-                        git.selectChangeFilter(filter)
-                        git.refreshReviewDiff()
-                    },
-                    onSelectSource = { source ->
-                        git.selectChangeFilter(if (source == GitDiffSource.Index) GitChangeFilter.Staged else GitChangeFilter.Unstaged)
-                        git.refreshReviewDiff()
-                    },
-                    // `codex.review.refreshGitQueries` re-reads status, branches, diff and the review
-                    // half in one pass; it is the controller's existing read-only refresh.
-                    onRefresh = { git.refresh() },
-                    onRequestPreviews = { paths -> git.refreshPreviewFiles(paths) },
-                    onStageChange = { action, path ->
-                        when (action) {
-                            GitStageAction.Stage -> git.stageFile(path)
-                            GitStageAction.Unstage -> git.unstageFile(path)
-                        }
-                    },
-                    onHunkStageChange = { action, path, patch ->
-                        when (action) {
-                            GitStageAction.Stage -> git.stageHunk(path, patch)
-                            GitStageAction.Unstage -> git.unstageHunk(path, patch)
-                        }
-                    },
-                )
-            }) }
+            // The thread review has its own diff slot. Do not render or mutate the Worktrees picker’s
+            // repository (or an earlier thread's snapshot) during an asynchronous cwd/Host change.
+            changesContent = workspaceChangesContent) }
     }
     val defaultRoot: @Composable () -> Unit = {
         val shellDensity = LocalDensity.current
@@ -1446,22 +1481,15 @@ public fun HarnessApp(
             val paneConversationState = conversationState
             val paneConversation = conversation
             when (current) {
+                PageId.Changes -> workspaceChangesContent()
                 PageId.Home -> LiveHomeSurface(hostLabel = host?.displayName, content = homeComposer)
 
                 PageId.NewTab -> NewTabPage(
                     sideChatAvailable = onOpenQuickChat != null,
+                    changesAvailable = openWorkspaceChanges != null,
                     onOpenTool = { tool ->
                         when (tool) {
-                            // 变更 is the one 工具 card this client has a destination for: the
-                            // repository's own changes in Git repository operations. Choosing it
-                            // opens it as another **side panel tab** beside this one — the panel's
-                            // tabs *are* its tool pages — rather than navigating the conversation
-                            // away, which on a page with no panel would take the panel off screen
-                            // with the card still under the pointer. A window with no strip
-                            // (mobile, previews) has no panel to open it in and navigates instead.
-                            NewTabTool.Changes ->
-                                if (paneStrip != null) paneStrip.add(HarnessChangesPage)
-                                else selectPage(GitRepositoryOperationsPage)
+                            NewTabTool.Changes -> openWorkspaceChanges?.invoke()
                             NewTabTool.Terminal, NewTabTool.Files -> Unit
                             NewTabTool.SideChat -> onOpenQuickChat?.invoke()
                         }
@@ -1521,12 +1549,23 @@ public fun HarnessApp(
                     onApprovalChoice = { requestId, choice -> paneConversation.respondApproval(requestId, choice) },
                     findOpen = conversationFindOpen,
                     onCloseFind = { conversationFindOpen = false },
-                    onOpenInGit = { path ->
-                        gitRevealPath = path
-                        // Same destination the 变更 tool card uses: keep the conversation visible and
-                        // open Changes as a side-panel tab when the window has one.
-                        if (paneStrip != null) paneStrip.add(HarnessChangesPage)
-                        else selectPage(GitRepositoryOperationsPage)
+                    canOpenPathInGit = { path ->
+                        current.threadId == panelThread?.value &&
+                            threadGitRepository?.containedRevealPath(path) != null
+                    },
+                    onOpenInGit = revealScope?.takeIf { current.threadId == panelThread?.value }?.let { captured ->
+                        reveal@{ path ->
+                            if (latestRevealScope != captured || !currentThreadGit() ||
+                                (git.state.value.repository as? GitRead.Ready<GitRepository>)?.value != captured.repository) return@reveal
+                            val relative = captured.repository.containedRevealPath(path) ?: return@reveal
+                            val status = (git.state.value.status as? GitRead.Ready<GitStatusSnapshot>)?.value
+                            val filter = git.state.value.changeFilter
+                            val other = if (filter == GitChangeFilter.Unstaged) GitChangeFilter.Staged else GitChangeFilter.Unstaged
+                            if (status != null && filter.filter(status.changes).none { it.path == relative } &&
+                                other.filter(status.changes).any { it.path == relative }) git.selectChangeFilter(other)
+                            gitRevealPath = relative
+                            openWorkspaceChanges?.invoke()
+                        }
                     },
                 )
 
@@ -1592,9 +1631,6 @@ public fun HarnessApp(
                     pluginsState = pluginsState,
                     onPluginAction = pluginAction,
                     gitPreferencesRepository = gitPreferencesRepository,
-                    onOpenRepositoryOperations = { selectPage(GitRepositoryOperationsPage) },
-                    gitRevealPath = gitRevealPath,
-                    onGitRevealConsumed = { gitRevealPath = null },
                     git = git,
                     gitState = gitState,
                     gitBindingReady = observedGitState.binding == gitBinding,
@@ -1737,15 +1773,7 @@ public fun HarnessApp(
                 {
                     ThreadSummaryPanel(
                         load = summaryLoad,
-                        // `openReviewTab`: the summary island's 变更 row now opens the thread side
-                        // panel's 审查 tab (a read-only view of this thread's changes). The Settings →
-                        // Git page keeps its own navigator entry.
-                        onOpenReview = panels?.let { state ->
-                            {
-                                panelController.dispatch(ThreadPanelAction.OpenTab(state.scope, ThreadPanelTab.Changes))
-                                summaryPanelOpen = false
-                            }
-                        },
+                        onOpenReview = openWorkspaceChanges?.takeIf { threadOwnsPanel }?.let { open -> { open(); summaryPanelOpen = false } },
                         onRefresh = { git.refreshSummaryStats() },
                         onClose = { summaryPanelOpen = false },
                         subagents = summaryActivity?.subagents.orEmpty(),
@@ -1778,7 +1806,7 @@ public fun HarnessApp(
                 if (paneTab != null) {
                     // A pane draws the page of the tab it holds (the window provides it around each
                     // surface), so a split shows the conversation's page beside the side panel's tab.
-                    renderPage(paneTab.resolvedPage() ?: page)
+                    if (!paneTab.isRetiredRepositoryTab) renderPage(paneTab.page ?: page)
                 } else {
                     NavDisplay(
                         backStack = navigation.pages,
@@ -1991,6 +2019,7 @@ private fun pageTitle(page: PageId): String =
     when (page) {
         PageId.Home -> "主页"
         PageId.NewTab -> "新标签页"
+        PageId.Changes -> "变更"
         PageId.Library -> "资料库"
         is PageId.Projects -> "项目"
         is PageId.Project -> "项目"
@@ -2238,9 +2267,6 @@ private fun SettingsScreen(
     onOpenSession: (im.hikaru.harness.client.connection.SessionSummary) -> Unit,
     onNewChatInWorktree: (String) -> Unit,
     gitPreferencesRepository: GitPreferencesRepository?,
-    onOpenRepositoryOperations: () -> Unit,
-    gitRevealPath: String?,
-    onGitRevealConsumed: () -> Unit,
 ) {
     val section = route.section
     Box(Modifier.fillMaxWidth().semantics { testTag = "settings-content-" + section.navigatorSlug() }) {
@@ -2257,19 +2283,15 @@ private fun SettingsScreen(
         SettingsSection.Connections -> SettingsConnectionsPage(connectionsState, onConnectionsRefresh, onConnectionSelect)
         SettingsSection.Shortcuts -> SettingsShortcutsPage(shortcutsRepository, globalHotkeyState)
         SettingsSection.Plugins -> InstalledPluginsPage(pluginsState, onPluginAction)
-        SettingsSection.Git, SettingsSection.Worktrees -> if (section == SettingsSection.Git && route != GitRepositoryOperationsPage) {
-            SettingsGitPreferencesPage(gitPreferencesRepository, onOpenRepositoryOperations = onOpenRepositoryOperations)
-        } else BoundGitSettingsPage(
+        SettingsSection.Git -> SettingsGitPreferencesPage(gitPreferencesRepository)
+        SettingsSection.Worktrees -> BoundWorktreesSettingsPage(
             git, gitState, gitBindingReady, gitUnavailableReason, gitCwdChoices,
-            worktrees = section == SettingsSection.Worktrees,
             managedWorktrees = managedWorktrees,
             worktreeSettings = worktreeSettingsState,
             onSaveWorktreeSettings = onSaveWorktreeSettings,
             liveSessions = liveSessions,
             onOpenSession = onOpenSession,
             onNewChatInWorktree = onNewChatInWorktree,
-            revealPath = gitRevealPath,
-            onRevealConsumed = onGitRevealConsumed,
         )
         else -> {
             val label = SettingsNavigatorModel.item(section.navigatorSlug())?.label ?: section.name
@@ -2283,26 +2305,41 @@ private fun SettingsScreen(
     }
 }
 
+private data class ThreadGitRevealScope(
+    val owner: ThreadPanelsOwner?,
+    val generation: Long?,
+    val cwd: String?,
+    val repository: GitRepository,
+)
+
+private fun GitRepository.containedRevealPath(path: String): String? {
+    // The FileChangeContent producer contract is opaque; accept only a proven absolute path beneath this
+    // exact repository root. A relative path could be relative to cwd or repo root, so never guess.
+    val root = root.replace('\\', '/').trimEnd('/')
+    val candidatePath = path.takeUnless { '\\' in it } ?: return null
+    val relative = candidatePath.removePrefix("$root/").takeIf { candidatePath.startsWith("$root/") }
+        ?: return null
+    return relative.takeIf(::gitPreviewPathIsSafe)
+}
+
+
 /** Render controller-owned pages only after the current verified Host binding has been applied. */
 @Composable
-private fun BoundGitSettingsPage(
+private fun BoundWorktreesSettingsPage(
     controller: GitController,
     state: GitState,
     bindingReady: Boolean,
     unavailableReason: String?,
     cwdChoices: List<String>,
-    worktrees: Boolean,
     managedWorktrees: im.hikaru.harness.client.git.ManagedWorktreeController?,
     worktreeSettings: WorktreeSettingsState,
     onSaveWorktreeSettings: (WorktreeSettings) -> Unit,
     liveSessions: List<im.hikaru.harness.client.connection.SessionSummary>,
     onOpenSession: (im.hikaru.harness.client.connection.SessionSummary) -> Unit,
     onNewChatInWorktree: (String) -> Unit,
-    revealPath: String?,
-    onRevealConsumed: () -> Unit,
 ) {
-    val title = if (worktrees) "工作树" else "Git"
-    val tag = if (worktrees) "worktrees-page" else "git-page"
+    val title = "工作树"
+    val tag = "worktrees-page"
     if (!bindingReady || unavailableReason != null) {
         SettingsFormFrame(title, tag) {
             HarnessText(
@@ -2317,10 +2354,8 @@ private fun BoundGitSettingsPage(
         if (state.binding?.access == GitAccess.LocalReadOnly && cwdChoices.isNotEmpty()) {
             { im.hikaru.harness.client.git.GitSessionDirectoryPicker(controller, state, bindingReady, cwdChoices, compact = true) }
         } else null
-    if (worktrees) WorktreesPage(controller, Modifier.fillMaxSize(), managedController = managedWorktrees,
+    WorktreesPage(controller, Modifier.fillMaxSize(), managedController = managedWorktrees,
         worktreeSettings = worktreeSettings, onSaveWorktreeSettings = onSaveWorktreeSettings,
         sessions = liveSessions, onOpenSession = onOpenSession, onNewChatInWorktree = onNewChatInWorktree,
         directoryPicker = directoryPicker)
-    else SettingsGitPage(controller, Modifier.fillMaxSize(), directoryPicker = directoryPicker,
-        revealPath = revealPath, onRevealConsumed = onRevealConsumed)
 }

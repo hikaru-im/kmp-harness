@@ -438,10 +438,11 @@ class GitPreferencesReplicaExportTest {
             val selectedRow = initialNodes.findTag("settings-row-git")
             assertTrue(selectedRow.selected, "The production Settings navigator must select Git")
             assertTrue("main-surface" in initialNodes.findTag(frameTag).ancestors)
+            assertTrue(initialNodes.none { it.tag == "settings:git:repository-operations" },
+                "Settings > Git must not expose the retired repository-operations entry")
             val titleStrip = initialNodes.findTag("harness-tab-strip").bounds
             val navigator = initialNodes.findTag("settings-navigator").bounds
             val initialRoot = initialNodes.findTag("main-surface").bounds
-            println("Git settings geometry column=${initialNodes.findTag("${frameTag}-column").bounds}, commit=${initialNodes.findTag(partTags.getValue("commitInstructions")).bounds}, pr=${initialNodes.findTag(partTags.getValue("pullRequestInstructions")).bounds}")
             val measuredMeta = edt {
                 requireOwnedDisplay()
                 val view = window.contentPane.size

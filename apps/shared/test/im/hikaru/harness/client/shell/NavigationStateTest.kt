@@ -1,11 +1,23 @@
 package im.hikaru.harness.client.shell
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class NavigationStateTest {
+    @Test
+    fun changesRouteRoundTripsWithoutEmbeddingThreadOrRepositoryState() {
+        val encoded = Json.encodeToString<PageId>(PageId.Changes)
+        assertEquals(PageId.Changes, Json.decodeFromString<PageId>(encoded))
+        val navigation = NavigationState().navigate(PageId.Changes)
+        assertEquals(listOf(PageId.Home, PageId.Changes), navigation.pages)
+        assertEquals(PageId.Home, navigation.back().currentPage)
+    }
+
     @Test
     fun navigatePushesBackStackAndSelectsThreadIdentity() {
         var state = NavigationState()

@@ -31,6 +31,10 @@ import kotlin.test.*
  */
 @OptIn(ExperimentalTestApi::class)
 class HarnessTabsInteractionTest {
+    private val fixtureTabs = listOf(
+        HarnessNewTabPage,
+        HarnessChangesPage,
+    )
     @Test fun sharedResizeFeedbackFollowsThemeAndReturnsToIdle() {
         listOf(HarnessThemeMode.Light, HarnessThemeMode.Dark).forEach { mode ->
             runSkikoComposeUiTest(size = Size(240f, 160f)) {
@@ -56,7 +60,7 @@ class HarnessTabsInteractionTest {
     }
 
     @Test fun windowsNavigationLivesAboveDockAndIsNotDuplicated() = runSkikoComposeUiTest(size = Size(1200f, 600f)) {
-        val state = HarnessTabStripState(HarnessFixtureTabs, HarnessFixtureTabs.first().id)
+        val state = HarnessTabStripState(fixtureTabs, fixtureTabs.first().id)
         val drag = HarnessTabDragState()
         var toggles = 0
         setContent {
@@ -80,7 +84,7 @@ class HarnessTabsInteractionTest {
     }
 
     @Test fun homePaneDoesNotReserveAnEmptyHeader() = runSkikoComposeUiTest(size = Size(1200f, 600f)) {
-        val state = HarnessTabStripState(HarnessFixtureTabs, HarnessFixtureTabs.first().id)
+        val state = HarnessTabStripState(fixtureTabs, fixtureTabs.first().id)
         val drag = HarnessTabDragState()
         setContent {
             HarnessTheme {
@@ -92,7 +96,7 @@ class HarnessTabsInteractionTest {
         assertEquals(0f, onNodeWithTag("home-body").fetchSemanticsNode().boundsInRoot.top)
     }
 
-    private fun state() = HarnessTabStripState(HarnessFixtureTabs, HarnessFixtureTabs.first().id)
+    private fun state() = HarnessTabStripState(fixtureTabs, fixtureTabs.first().id)
 
     @Test fun paneHeadersFollowToolVisibilityAndFullView() = runSkikoComposeUiTest(size = Size(1200f, 600f)) {
         val state = state()
@@ -614,6 +618,23 @@ class HarnessTabsInteractionTest {
         capture("split-shell-light.png", "tabs-root")
     }
 
+    @Test fun retiredRepositoryChangesTabIsDroppedInsteadOfShowingGitPreferencesUnderItsLabel() {
+        val stale = HarnessWorkspaceTab(
+            "changes", "变更", PageId.Settings(SettingsSection.Git, childTab = "repository-operations"),
+        )
+        val valid = HarnessWorkspaceTab("preferences", "Git 设置", PageId.Settings(SettingsSection.Git))
+        val state = HarnessTabStripState(listOf(stale, valid), initialActive = stale.id)
+        assertEquals(listOf(valid), state.tabs)
+        assertEquals(valid.id, state.activeId)
+        state.add(stale)
+        assertEquals(listOf(valid), state.tabs)
+        assertEquals(valid.id, state.activeId)
+
+        val onlyStale = HarnessTabStripState(listOf(stale), initialActive = stale.id)
+        assertTrue(onlyStale.tabs.isEmpty())
+        assertEquals("", onlyStale.activeId)
+    }
+
     @Test fun stateNeverDuplicatesATabOrReusesAClosedId() {
         val state = state()
         state.moveToHalf("changes", right = false)
@@ -621,7 +642,7 @@ class HarnessTabsInteractionTest {
         assertFalse(state.tabsHidden)
         assertEquals(HarnessTabLayout.Split, state.layout)
         state.close("changes")
-        assertEquals(HarnessFixtureTabs.first().id, state.activeId)
+        assertEquals(fixtureTabs.first().id, state.activeId)
         state.addNewTab(); val first = state.activeId
         state.addNewTab(); state.close(first); state.addNewTab()
         assertEquals(state.tabs.size, state.tabs.map { it.id }.distinct().size)
@@ -646,8 +667,8 @@ class HarnessTabsInteractionTest {
         assertEquals(PageId.Home, state.activePage)
         state.select("changes")
         assertEquals("changes", state.activeId)
-        assertEquals(PageId.Settings(SettingsSection.Git, childTab = "repository-operations"), state.activeTab?.page,
-            "变更 is the panel's own repository operations page, not Git preferences")
+        assertEquals(PageId.Changes, state.activeTab?.page,
+            "The Changes workspace tab carries its own route")
         assertEquals(PageId.Home, state.conversationPage, "selecting a panel tab never moves the conversation")
         state.selectConversation(PageId.Thread("thread-a"))
         assertEquals(PageId.Thread("thread-a"), state.activePage)
@@ -835,7 +856,7 @@ class HarnessTabsInteractionTest {
         }
         // 首页 docks a composer of its own, so the conversation keeps one.
         onAllNodesWithTag("composer-column").assertCountEquals(1)
-        // 变更 is a 设置 page, whose spec docks one too — but it is the panel's pane, so it does not.
+        // The side-panel fixture has no composer; it does not borrow the conversation dock.
         runOnIdle { state.moveToHalf("changes", right = true) }
         onAllNodesWithTag("composer-column").assertCountEquals(1)
         val dock = onNodeWithTag("composer-column").getUnclippedBoundsInRoot()
@@ -860,7 +881,7 @@ class HarnessTabsInteractionTest {
         setContent {
             HarnessTheme(themeMode = HarnessThemeMode.Light) {
                 Box(Modifier.fillMaxSize().testTag("new-tab-root")) {
-                    NewTabPage(onOpenTool = { opened = it })
+                    NewTabPage(changesAvailable = true, onOpenTool = { opened = it })
                 }
             }
         }

@@ -110,6 +110,7 @@ public fun NewTabPage(
     onOpenTool: (NewTabTool) -> Unit,
     modifier: Modifier = Modifier,
     sideChatAvailable: Boolean = false,
+    changesAvailable: Boolean = false,
 ) {
     Column(modifier.fillMaxSize().background(HarnessTokens.Colors.WorkspaceBackground)) {
         BrowserToolbar()
@@ -132,7 +133,7 @@ public fun NewTabPage(
                         .align(Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(HarnessTokens.Control.BrowserSectionGap),
             ) {
-                ToolSection(onOpenTool, sideChatAvailable)
+                ToolSection(onOpenTool, sideChatAvailable, changesAvailable)
             }
         }
     }
@@ -301,7 +302,7 @@ private fun ToolbarPill(
 
 /** The 工具 section: its heading, then the reference's two-column grid. */
 @Composable
-private fun ToolSection(onOpenTool: (NewTabTool) -> Unit, sideChatAvailable: Boolean) {
+private fun ToolSection(onOpenTool: (NewTabTool) -> Unit, sideChatAvailable: Boolean, changesAvailable: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Four)) {
         HarnessText(
             "工具",
@@ -309,11 +310,13 @@ private fun ToolSection(onOpenTool: (NewTabTool) -> Unit, sideChatAvailable: Boo
             style = MaterialTheme.typography.labelLarge,
         )
         Column(verticalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.One)) {
-            NewTabToolRows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Four)) {
-                    row.forEach { tool -> ToolCell(tool, onOpenTool, sideChatAvailable) }
+            NewTabToolRows.map { row -> row.filterNot { it == NewTabTool.Changes && !changesAvailable } }
+                .filter { it.isNotEmpty() }
+                .forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Four)) {
+                        row.forEach { tool -> ToolCell(tool, onOpenTool, sideChatAvailable) }
+                    }
                 }
-            }
         }
     }
 }

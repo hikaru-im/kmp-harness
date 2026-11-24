@@ -27,6 +27,10 @@ public sealed interface PageId : NavKey {
     @Serializable
     public data object NewTab : PageId
 
+    /** Workspace tool; follows the active conversation, never stores a thread or repository snapshot. */
+    @Serializable
+    public data object Changes : PageId
+
     /**
      * The rail 资料库 destination. Codex's Library is a file product this client does not implement,
      * so the slot opens an explicit placeholder page instead of a fabricated library.
@@ -208,6 +212,7 @@ public fun PageId.toShellDestination(): ShellDestination =
     when (this) {
         PageId.Home,
         PageId.NewTab,
+        PageId.Changes,
         PageId.Library,
         is PageId.Projects,
         is PageId.Project,

@@ -836,6 +836,7 @@ private val TAB_SCROLL_PAD = 2.dp
 private fun TabKindIcon(tab: HarnessWorkspaceTab, selected: Boolean) {
     val icon = when (tab.page) {
         PageId.NewTab -> BrowserTabIcon.Globe
+        PageId.Changes -> BrowserTabIcon.Changes
         is PageId.Settings -> when ((tab.page as PageId.Settings).section) {
             SettingsSection.Git -> BrowserTabIcon.Changes
             else -> BrowserTabIcon.Globe

@@ -39,18 +39,6 @@ import kotlin.test.*
  */
 @OptIn(ExperimentalTestApi::class)
 class GitWorktreesScreenshotTest {
-    @Test fun captureGitReadStates() = capture(listOf(Case.GitUnselected, Case.GitLoading, Case.GitDataLoading,
-        Case.GitEmpty, Case.GitError, Case.GitUnavailable, Case.GitNotRepository, Case.GitRemote, Case.GitReadError))
-
-    @Test fun captureGitLongPathsRefsAndBoundedDiff() = capture(listOf(Case.GitLongReady, Case.GitBranchMenu,
-        Case.GitDiffBaseMenu, Case.GitLargeDiff))
-
-    @Test fun captureGitWordLevelEmphasis() = capture(listOf(Case.GitWordLevelDiff))
-
-    @Test fun captureGitHideImports() = capture(listOf(Case.GitHideImports))
-
-    @Test fun captureGitLoadFullFiles() = capture(listOf(Case.GitLoadFullFiles))
-
     @Test fun captureOrdinaryWorktreeReadStates() = capture(listOf(Case.WorktreesUnselected, Case.WorktreesLoading,
         Case.WorktreesEmpty, Case.WorktreesError, Case.WorktreesRemote, Case.WorktreesLongReady, Case.NoManagedService))
 
@@ -75,12 +63,11 @@ class GitWorktreesScreenshotTest {
                         setContent {
                             HarnessTheme(themeMode = theme) {
                                 Box(Modifier.fillMaxSize().background(HarnessTokens.Colors.Canvas).testTag(viewportTag)) {
-                                    if (case.git) SettingsGitPage(f.git)
-                                    else WorktreesPage(f.git, managedController = if (case == Case.NoManagedService) null else f.managed)
+                                    WorktreesPage(f.git, managedController = if (case == Case.NoManagedService) null else f.managed)
                                 }
                             }
                         }
-                        if (!case.git && case !in listOf(Case.WorktreesUnselected, Case.WorktreesLoading,
+                        if (case !in listOf(Case.WorktreesUnselected, Case.WorktreesLoading,
                                 Case.WorktreesRemote, Case.NoManagedService)) {
                             val expected = when (case) {
                                 Case.ManagedLoading -> ManagedWorktreePhase.Loading
@@ -97,7 +84,7 @@ class GitWorktreesScreenshotTest {
                             writeBitmap(file, onNodeWithTag(viewportTag).captureToImage(), width, height)
                             writeGitCaptureManifest(file, case.slug, themeSlug, width, height, width, height,
                                 viewportTag, scrollTarget, f.git.state.value, f.managed.state.value,
-                                managedServicePresent = !case.git && case != Case.NoManagedService)
+                                managedServicePresent = case != Case.NoManagedService)
                         }
                         fun focus(tag: String, suffix: String = "focused-viewport", index: Int = 0) {
                             val listTag = when (tag) {
@@ -125,244 +112,14 @@ class GitWorktreesScreenshotTest {
                                 "focused clipped bounds must fit the captured viewport: $tag $bounds")
                             save(suffix, "$tag[$index]")
                         }
-                        // Desktop menus are separate popup roots; capture the actual menu node too.
-                        fun saveMenu(suffix: String, tag: String) {
-                            settleGitLayout()
-                            val node = onNodeWithTag(tag).assertIsDisplayed()
-                            val bounds = node.fetchSemanticsNode().boundsInRoot
-                            val bitmap = node.captureToImage()
-                            assertTrue(bitmap.width in 1..width)
-                            // Popup menus are bounded, not full-height. The diff "变更选项" menu gained a
-                            // ninth entry (渲染预览), so allow up to 9 rows while still catching runaway growth.
-                            assertTrue(bitmap.height in 1..380, "popup menu must stay bounded: $bitmap")
-                            assertTrue(kotlin.math.abs(bitmap.width - bounds.width) <= 1f)
-                            assertTrue(kotlin.math.abs(bitmap.height - bounds.height) <= 1f)
-                            val file = File(directory, "$prefix-$suffix.png")
-                            writeBitmap(file, bitmap, bitmap.width, bitmap.height)
-                            writeGitCaptureManifest(file, case.slug, themeSlug, width, height, bitmap.width, bitmap.height,
-                                tag, "popup menu; see scrollContainers", f.git.state.value, f.managed.state.value,
-                                managedServicePresent = !case.git && case != Case.NoManagedService)
-                        }
                         save("page-viewport")
 
                         when (case) {
-                            Case.GitUnselected -> {
-                                onNodeWithTag("git-refresh").assertIsNotEnabled()
-                                onNodeWithTag("git-checkout-submit").assertIsNotEnabled()
-                                onNodeWithTag("git-diff-source").performScrollTo().assertIsNotEnabled()
-                            }
-                            Case.GitLoading, Case.GitDataLoading -> {
-                                onNodeWithTag("git-refresh").assertIsNotEnabled()
-                                revealRepositoryInput()
-                                onNodeWithTag("git-repository-select").assertIsNotEnabled()
-                                onNodeWithTag("git-checkout-branch").assertIsNotEnabled()
-                                onNodeWithTag("git-diff-source").assertIsNotEnabled()
-                                onNodeWithTag("git-clean").assertDoesNotExist()
-                                onNodeWithTag("git-diff-empty").assertDoesNotExist()
-                            }
-                            Case.GitEmpty -> {
-                                onNodeWithTag("git-clean").performScrollTo().assertIsDisplayed()
-                                onNodeWithTag("git-checkout-branch").assertIsNotEnabled()
-                                onNodeWithTag("git-diff-empty").performScrollTo().assertIsDisplayed()
-                            }
-                            Case.GitError, Case.GitUnavailable, Case.GitNotRepository -> {
-                                onNodeWithTag("git-refresh").assertIsEnabled()
-                                onNodeWithTag("git-clean").assertDoesNotExist()
-                                listOf("已暂存 0", "未暂存 0", "未跟踪 0").forEach { onNodeWithText(it).assertDoesNotExist() }
-                                onNodeWithTag("git-diff-source").assertIsNotEnabled()
-                            }
-                            Case.GitRemote, Case.WorktreesRemote -> {
+                            Case.WorktreesRemote -> {
                                 onNodeWithTag("git-unavailable").assertExists()
                                 onNodeWithTag("git-refresh").assertIsNotEnabled()
                                 revealRepositoryInput()
                                 onNodeWithTag("git-repository-select").assertIsNotEnabled()
-                            }
-                            Case.GitReadError -> {
-                                onNodeWithTag("git-clean").assertDoesNotExist()
-                                onNodeWithText("没有分支引用。").assertDoesNotExist()
-                                onNodeWithTag("git-diff-empty").assertDoesNotExist()
-                                onNodeWithTag("git-checkout-branch").performScrollTo().assertIsNotEnabled()
-                                save("status-refs-errors")
-                                onNodeWithText("Diff 超出后端读取限额。").performScrollTo().assertIsDisplayed()
-                            }
-                            Case.GitLongReady -> {
-                                onNodeWithTag("git-repository-root").assertTextEquals(GitWorktreesPageFixture.longRoot)
-                                onNodeWithTag("git-current-branch").performScrollTo().assertTextEquals(GitWorktreesPageFixture.longRef.removePrefix("refs/heads/"))
-                                save("status-paths")
-                            }
-                            Case.GitBranchMenu -> {
-                                clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-checkout-branch")))
-                                val menu = onNodeWithTag("git-checkout-branch-menu").fetchSemanticsNode().boundsInRoot
-                                assertTrue(menu.width <= width.toFloat())
-                                assertTrue(menu.height <= 321f, "branch menu must be bounded: $menu")
-                                scrollGitNodeIntoView(onNodeWithTag("menu:2")).assertTextEquals(GitWorktreesPageFixture.longRef)
-                                save("menu-long-ref")
-                                saveMenu("menu-popup-long-ref", "git-checkout-branch-menu")
-                                clickGitNode(onNodeWithTag("menu:2"))
-                                onNodeWithTag("git-checkout-branch-value").assertTextEquals(GitWorktreesPageFixture.longRef)
-                                save("selected-long-ref")
-                            }
-                            Case.GitDiffBaseMenu -> {
-                                clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-source")))
-                                clickGitNode(onNodeWithTag("menu:2"))
-                                waitUntil { f.git.state.value.diff !is GitRead.Loading }
-                                clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-base")))
-                                scrollGitNodeIntoView(onNodeWithTag("menu:2")).assertTextEquals(GitWorktreesPageFixture.longRef)
-                                save("base-menu-long-ref")
-                                saveMenu("base-menu-popup-long-ref", "git-diff-base-menu")
-                                clickGitNode(onNodeWithTag("menu:2"))
-                                waitUntil { f.ready() }
-                                onNodeWithTag("git-diff-base-value").assertTextEquals(GitWorktreesPageFixture.longRef)
-                                save("base-selected")
-                            }
-                            Case.GitLargeDiff -> {
-                                val viewport = onNodeWithTag("git-diff-viewport").performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                                assertTrue(viewport.height in 287f..289f, "bounded diff height: $viewport")
-                                assertTrue(viewport.width <= width - 32f)
-                                assertTrue(viewport.top >= 0 && viewport.bottom <= height.toFloat())
-                                onNodeWithTag("git-diff-summary").assertTextEquals("1 个文件变更 · +500 −0")
-                                // 500 changed lines are below the 2,000-line auto-open limit. Collapse explicitly
-                                // before exercising expansion and independent scrolling of the bounded viewport.
-                                onAllNodesWithTag("git-diff-file")[0].assertTextContains("收起", substring = true)
-                                clickGitNode(scrollGitNodeIntoView(onAllNodesWithTag("git-diff-file")[0]))
-                                onAllNodesWithTag("git-diff-file")[0].assertTextContains("展开", substring = true)
-                                onAllNodesWithTag("git-diff-file-patch").assertCountEquals(0)
-                                save("diff-collapsed")
-                                clickGitNode(scrollGitNodeIntoView(onAllNodesWithTag("git-diff-file")[0]))
-                                waitUntil { onAllNodesWithTag("git-diff-file-patch").fetchSemanticsNodes().isNotEmpty() }
-                                onAllNodesWithTag("git-diff-file")[0].assertTextContains("收起", substring = true)
-                                val vertical = onNodeWithTag("git-diff-vertical")
-                                val horizontal = onAllNodesWithTag("git-diff-file-patch")[0]
-                                vertical.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 300f) }
-                                horizontal.performSemanticsAction(SemanticsActions.ScrollBy) { it(500f, 0f) }
-                                waitUntil {
-                                    vertical.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value() > 0f &&
-                                        horizontal.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value() > 0f
-                                }
-                                assertEquals(viewport, onNodeWithTag("git-diff-viewport").fetchSemanticsNode().boundsInRoot)
-                                save("diff-after-independent-scroll")
-                                // Word wrap replaces the horizontal scroll with one row per line, so the
-                                // unselectable number cell stays beside the line it belongs to.
-                                clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-options")))
-                                waitUntil { onAllNodesWithTag("menu:wrap").fetchSemanticsNodes().isNotEmpty() }
-                                clickGitNode(onNodeWithTag("menu:wrap"))
-                                waitUntil { onAllNodesWithTag("git-diff-wrap").fetchSemanticsNodes().isNotEmpty() }
-                                // 500 changed lines plus their `@@` header, one row each.
-                                assertEquals(501, onAllNodesWithTag("git-diff-file-patch-line").fetchSemanticsNodes().size)
-                                assertEquals(501, onAllNodesWithTag("git-diff-gutter").fetchSemanticsNodes().size)
-                                // The wrapped body wraps instead of scrolling, and the added menu trigger
-                                // still fits the narrow 600px viewport next to the other controls.
-                                assertNull(onAllNodesWithTag("git-diff-wrap")[0].fetchSemanticsNode()
-                                    .config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange))
-                                val optionsBounds = onNodeWithTag("git-diff-options").fetchSemanticsNode().boundsInRoot
-                                assertTrue(optionsBounds.left >= 0f && optionsBounds.right <= width.toFloat(),
-                                    "diff options control must fit the viewport: $optionsBounds")
-                                save("diff-wrapped")
-                                clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-options")))
-                                waitUntil { onAllNodesWithTag("menu:wrap").fetchSemanticsNodes().isNotEmpty() }
-                                clickGitNode(onNodeWithTag("menu:wrap"))
-                                waitUntil { onAllNodesWithTag("git-diff-file-patch").fetchSemanticsNodes().isNotEmpty() }
-                                clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-layout-split")))
-                                waitUntil { onAllNodesWithTag("git-diff-split").fetchSemanticsNodes().isNotEmpty() }
-                                save("diff-split")
-                            }
-                            Case.GitWordLevelDiff -> {
-                                // The body fits inside the bounded 288dp diff viewport, so the page scroll
-                                // (not the body's own scroll) is what has to move it into view.
-                                onNodeWithTag("git-diff-viewport").performScrollTo().assertIsDisplayed()
-                                val palette = paletteOf(theme)
-                                val body = onNodeWithTag("git-diff-file-patch").fetchSemanticsNode()
-                                assertTrue(body.boundsInRoot.width > 0f && body.boundsInRoot.height > 0f,
-                                    "word-diff body must have a visible area: ${body.boundsInRoot}")
-                                // `wordDiffsEnabled.2` starts true, so the changed word is tinted with no
-                                // interaction: only the inserted word of the paired edit stands out.
-                                assertEquals(listOf("Codex "), gitWordEmphasisRanges(body, palette))
-                                fun openWordDiffMenu() {
-                                    clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-options")))
-                                    waitUntil { onAllNodesWithTag("menu:word-diffs").fetchSemanticsNodes().isNotEmpty() }
-                                }
-                                fun emphasisRanges(): List<String> =
-                                    gitWordEmphasisRanges(onNodeWithTag("git-diff-file-patch").fetchSemanticsNode(), palette)
-                                // Both body captures follow the same menu interaction, so the pair differs only
-                                // in the emphasis band and not in the anchor's focus colour.
-                                openWordDiffMenu()
-                                onNodeWithTag("menu:word-diffs").assertIsSelected()
-                                saveMenu("options-menu-word-diffs-on", "git-diff-options-menu")
-                                clickGitNode(onNodeWithTag("menu:word-diffs"))
-                                waitUntil { emphasisRanges().isEmpty() }
-                                // The emphasis never changes the selectable text, only the tint over the changed
-                                // word: the whole patch line is still there once the toggle is off.
-                                onNodeWithTag("git-diff-file-patch")
-                                    .assertTextContains("+    println(\"Hello \" + name + \" from the Codex harness\")", substring = true)
-                                parkGitPointer()
-                                save("word-emphasis-off")
-                                openWordDiffMenu()
-                                onNodeWithTag("menu:word-diffs").assertIsNotSelected()
-                                saveMenu("options-menu-word-diffs-off", "git-diff-options-menu")
-                                clickGitNode(onNodeWithTag("menu:word-diffs"))
-                                waitUntil { emphasisRanges().isNotEmpty() }
-                                parkGitPointer()
-                                save("word-emphasis-on")
-                            }
-                            Case.GitHideImports -> {
-                                onNodeWithTag("git-diff-viewport").performScrollTo().assertIsDisplayed()
-                                fun bodyText(): String = onNodeWithTag("git-diff-file-patch")
-                                    .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
-                                    .orEmpty().joinToString("\n") { it.text }
-                                fun openImportMenu() {
-                                    clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-options")))
-                                    waitUntil { onAllNodesWithTag("menu:hide-imports").fetchSemanticsNodes().isNotEmpty() }
-                                }
-                                // `hideDiffImports` starts false, so the import change is on screen first.
-                                assertTrue(bodyText().contains("+import new.Replacement"),
-                                    "imports must be visible before the toggle: ${bodyText()}")
-                                parkGitPointer()
-                                save("imports-shown")
-                                openImportMenu()
-                                onNodeWithTag("menu:hide-imports").assertIsNotSelected()
-                                saveMenu("options-menu-hide-imports-off", "git-diff-options-menu")
-                                clickGitNode(onNodeWithTag("menu:hide-imports"))
-                                waitUntil { !bodyText().contains("import old.Deprecated") }
-                                // The toggle removes only the import-only change; the shared context and
-                                // the real edit stay, so the two captures differ only in those two rows.
-                                assertTrue(bodyText().contains("+val extra = 2"),
-                                    "ordinary edits must survive the import filter: ${bodyText()}")
-                                parkGitPointer()
-                                save("imports-hidden")
-                                openImportMenu()
-                                onNodeWithTag("menu:hide-imports").assertIsSelected()
-                                saveMenu("options-menu-hide-imports-on", "git-diff-options-menu")
-                                clickGitNode(onNodeWithTag("menu:hide-imports"))
-                                waitUntil { bodyText().contains("+import new.Replacement") }
-                            }
-                            Case.GitLoadFullFiles -> {
-                                onNodeWithTag("git-diff-viewport").performScrollTo().assertIsDisplayed()
-                                fun patchText(): String = onNodeWithTag("git-diff-file-patch")
-                                    .fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)
-                                    .orEmpty().joinToString("\n") { it.text }
-                                fun openFullFileMenu() {
-                                    clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-diff-options")))
-                                    waitUntil { onAllNodesWithTag("menu:load-full-files").fetchSemanticsNodes().isNotEmpty() }
-                                }
-                                // Default is partial: the untouched tail of the file is not in the patch.
-                                assertFalse(patchText().contains(FULL_FILE_TAIL_LINE))
-                                parkGitPointer()
-                                save("diff-partial")
-                                openFullFileMenu()
-                                onNodeWithTag("menu:load-full-files").assertIsNotSelected()
-                                saveMenu("options-menu-load-full-files-off", "git-diff-options-menu")
-                                clickGitNode(onNodeWithTag("menu:load-full-files"))
-                                waitUntil { patchText().contains(FULL_FILE_TAIL_LINE) }
-                                // The toggle re-read the patch: the same change now carries the whole file.
-                                assertTrue(patchText().contains("+    println(\"hello\")"),
-                                    "the change must survive the full-context re-read: ${patchText()}")
-                                parkGitPointer()
-                                save("diff-full-file")
-                                openFullFileMenu()
-                                onNodeWithTag("menu:load-full-files").assertIsSelected()
-                                saveMenu("options-menu-load-full-files-on", "git-diff-options-menu")
-                                clickGitNode(onNodeWithTag("menu:load-full-files"))
-                                waitUntil { !patchText().contains(FULL_FILE_TAIL_LINE) }
                             }
                             Case.WorktreesUnselected -> {
                                 onNodeWithTag("managed-unbound").performScrollTo().assertIsDisplayed()
@@ -482,13 +239,6 @@ class GitWorktreesScreenshotTest {
                         }
                         // Each state gets a genuinely scrolled lower-section capture, not another top screenshot.
                         val focusedTag = when (case) {
-                            Case.GitEmpty -> "git-diff-empty"
-                            Case.GitReadError -> "git-error"
-                            Case.GitLargeDiff, Case.GitWordLevelDiff, Case.GitHideImports,
-                            Case.GitLoadFullFiles -> "git-diff-viewport"
-                            Case.GitUnselected, Case.GitLoading, Case.GitDataLoading, Case.GitError,
-                            Case.GitUnavailable, Case.GitNotRepository, Case.GitRemote, Case.GitLongReady,
-                            Case.GitBranchMenu, Case.GitDiffBaseMenu -> "git-diff-source"
                             Case.WorktreesUnselected, Case.WorktreesLoading -> "managed-unbound"
                             Case.WorktreesEmpty, Case.ManagedEmpty -> "managed-empty"
                             Case.WorktreesError -> "git-error"
@@ -504,7 +254,7 @@ class GitWorktreesScreenshotTest {
                             Case.CreateNeedsRescan -> "git-worktree-create-needs-rescan"
                             Case.CreateSuccess -> "git-worktree-create-submit"
                         }
-                        // Error tags repeat per failed read; focus the last error (Diff or worktrees).
+                        // Error tags can repeat; focus the last error.
                         val focusedIndex = if (focusedTag == "git-error")
                             onAllNodesWithTag(focusedTag).fetchSemanticsNodes().lastIndex else 0
                         parkGitPointer()
@@ -517,33 +267,9 @@ class GitWorktreesScreenshotTest {
 
     private fun configure(case: Case, f: GitWorktreesPageFixture, gate: CompletableDeferred<Unit>) {
         when (case) {
-            Case.GitLoading, Case.WorktreesLoading -> f.backend.discoveryGate = gate
-            Case.GitDataLoading -> f.backend.readGate = gate
-            Case.GitEmpty, Case.WorktreesEmpty -> {
+            Case.WorktreesLoading -> f.backend.discoveryGate = gate
+            Case.WorktreesEmpty -> {
                 f.backend.emptyRefs = true; f.backend.emptyWorktrees = true; f.managedReads.ownerships = emptyList()
-            }
-            Case.GitError -> f.backend.discoveryFailure = GitFailure(GitFailureKind.CommandFailed, "读取失败；请刷新重试。")
-            Case.GitUnavailable -> f.backend.discoveryFailure = GitFailure(GitFailureKind.Unavailable, "本机 Git 读取服务不可用。")
-            Case.GitNotRepository -> f.backend.discoveryFailure = GitFailure(GitFailureKind.NotRepository, "此目录不是 Git 仓库。")
-            Case.GitReadError -> {
-                f.backend.statusFailure = GitFailure(GitFailureKind.Timeout, "状态读取超时；数量未知。")
-                f.backend.branchesFailure = GitFailure(GitFailureKind.CommandFailed, "分支读取失败；引用未知。")
-                f.backend.diffFailure = GitFailure(GitFailureKind.OutputTooLarge, "Diff 超出后端读取限额。")
-            }
-            Case.GitLongReady -> {
-                f.backend.currentRef = GitWorktreesPageFixture.longRef
-                f.backend.currentOid = GitWorktreesPageFixture.featureOid
-                f.backend.changes = listOf(GitChange(GitWorktreesPageFixture.longRoot + "/renamed file.kt",
-                    originalPath = GitWorktreesPageFixture.longRoot + "/original file.kt", indexStatus = 'R', worktreeStatus = 'M'),
-                    GitChange("未跟踪.txt", indexStatus = '?', worktreeStatus = '?'))
-            }
-            Case.GitBranchMenu -> f.backend.extraRefs = (1..30).map { GitBranch("refs/heads/extra-$it", GitWorktreesPageFixture.oid, false, false) }
-            Case.GitLargeDiff -> f.backend.patch = GitWorktreesPageFixture.largePatch
-            Case.GitWordLevelDiff -> f.backend.patch = GitWorktreesPageFixture.wordLevelPatch
-            Case.GitHideImports -> f.backend.patch = GitWorktreesPageFixture.importPatch
-            Case.GitLoadFullFiles -> {
-                f.backend.patch = GitWorktreesPageFixture.partialPatch
-                f.backend.fullPatch = GitWorktreesPageFixture.fullFilePatch
             }
             Case.WorktreesError -> f.backend.worktreesFailure = GitFailure(GitFailureKind.CommandFailed, "工作树清单读取失败。")
             Case.WorktreesLongReady -> f.backend.extraWorktrees = listOf(
@@ -560,11 +286,11 @@ class GitWorktreesScreenshotTest {
             Case.CreateNeedsRescan -> f.backend.creationFailure = GitCreateWorktreeFailure(GitFailure(GitFailureKind.CommandFailed, "创建结果未知；必须重扫实际清单。"), needsRescan = true)
             else -> Unit
         }
-        if (case == Case.GitRemote || case == Case.WorktreesRemote) {
+        if (case == Case.WorktreesRemote) {
             f.git.bind(GitWorktreesPageFixture.binding.copy(access = GitAccess.RemoteUnavailable, generation = 2))
         }
-        if (case != Case.GitUnselected && case != Case.WorktreesUnselected) {
-            f.git.selectRepository(if (case == Case.GitLongReady) GitWorktreesPageFixture.longRoot else GitWorktreesPageFixture.root)
+        if (case != Case.WorktreesUnselected) {
+            f.git.selectRepository(GitWorktreesPageFixture.root)
         }
     }
 
@@ -592,27 +318,6 @@ class GitWorktreesScreenshotTest {
         println("GIT WORKTREES SCREENSHOT: ${file.absolutePath} ($width x $height)")
     }
 
-    /** The palette [HarnessTheme] actually provides for an explicit capture mode. */
-    private fun paletteOf(theme: HarnessThemeMode): HarnessColors =
-        if (theme == HarnessThemeMode.Dark) HarnessDarkColors else HarnessLightColors
-
-    /**
-     * The substrings the word-level diff tinted with its emphasis colour, read back from the rendered
-     * text's span styles. Only the emphasis tint is counted; the weaker line background uses a
-     * different colour, so an untouched line contributes nothing. An empty result means the emphasis
-     * is off.
-     */
-    private fun gitWordEmphasisRanges(node: SemanticsNode, palette: HarnessColors): List<String> {
-        val emphasis = setOf(
-            palette.DiffAdded.copy(alpha = wordDiffTestAlpha),
-            palette.DiffRemoved.copy(alpha = wordDiffTestAlpha),
-        )
-        return node.config.getOrNull(SemanticsProperties.Text).orEmpty().flatMap { annotated ->
-            annotated.spanStyles.filter { it.item.background in emphasis }
-                .map { annotated.text.substring(it.start, it.end) }
-        }
-    }
-
     /**
      * Parks the pointer in the page corner so a capture does not carry a hover highlight the reader
      * would otherwise have to discount when comparing two states.
@@ -625,15 +330,7 @@ class GitWorktreesScreenshotTest {
         settleGitLayout()
     }
 
-    private enum class Case(val slug: String, val git: Boolean = false) {
-        GitUnselected("git-unselected", true), GitLoading("git-repository-loading", true), GitDataLoading("git-data-loading", true),
-        GitEmpty("git-empty", true), GitError("git-error", true), GitUnavailable("git-unavailable", true),
-        GitNotRepository("git-not-repository", true), GitRemote("git-remote-unavailable", true), GitReadError("git-read-error", true),
-        GitLongReady("git-long-paths-refs", true), GitBranchMenu("git-long-branch-menu", true),
-        GitDiffBaseMenu("git-diff-base-menu", true), GitLargeDiff("git-bounded-large-diff", true),
-        GitWordLevelDiff("git-word-level-diff", true),
-        GitHideImports("git-hide-imports", true),
-        GitLoadFullFiles("git-load-full-files", true),
+    private enum class Case(val slug: String) {
         WorktreesUnselected("worktrees-unselected"), WorktreesLoading("worktrees-loading"), WorktreesEmpty("worktrees-empty"),
         WorktreesError("worktrees-error"), WorktreesRemote("worktrees-remote-unavailable"), WorktreesLongReady("worktrees-long-ready"),
         NoManagedService("managed-service-absent"), ManagedLoading("managed-loading"), ManagedEmpty("managed-empty"),
@@ -645,13 +342,5 @@ class GitWorktreesScreenshotTest {
     private companion object {
         const val viewportTag = "git-worktrees-page-viewport"
 
-        /**
-         * Mirrors the shared module's package-internal `WORD_DIFF_EMPHASIS_ALPHA` (not visible here):
-         * the emphasis tint is the diff green/red at this alpha, layered over the line background.
-         */
-        const val wordDiffTestAlpha = 0.35f
-
-        /** A line only the full-context patch carries, so its presence proves the diff was re-read. */
-        const val FULL_FILE_TAIL_LINE = "// still unchanged"
     }
 }

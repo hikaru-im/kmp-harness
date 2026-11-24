@@ -1,6 +1,10 @@
 package im.hikaru.harness.client.settings
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -91,19 +95,106 @@ class GitPreferencesRepositoryTest {
         val save = launch { repository.save() }
         store.started.await()
         assertTrue(repository.state.value.saving)
-        assertFalse(repository.state.value.canEdit)
+        assertTrue(repository.state.value.canEdit)
         repository.save()
-        repository.setBranchPrefix("not-applied/")
+        repository.setBranchPrefix("latest/")
         save.cancelAndJoin()
         assertFalse(repository.state.value.saving)
         assertTrue(repository.state.value.canSave)
         assertFalse(repository.state.value.saveFailed)
-        assertEquals("topic/", repository.state.value.draft.branchPrefix)
+        assertEquals("latest/", repository.state.value.draft.branchPrefix)
         assertTrue(store.writes.isEmpty())
 
         store.gate = null
         repository.save()
-        assertEquals(listOf(GitPreferences(branchPrefix = "topic/")), store.writes)
+        assertEquals(listOf(GitPreferences(branchPrefix = "latest/")), store.writes)
+    }
+
+    @Test
+    fun autosaveDebouncesEditsAndPreservesTheLatestDraftDuringASuspendingWrite() = runBlocking {
+        val store = RecordingStore().apply { gate = CompletableDeferred() }
+        val repository = GitPreferencesRepository(store)
+        repository.load()
+        val autosave = launch(start = CoroutineStart.UNDISPATCHED) { repository.autosave() }
+        try {
+            repository.setBranchPrefix("first/")
+            delay(250)
+            repository.setBranchPrefix("coalesced/")
+            delay(250)
+            assertFalse(store.started.isCompleted)
+            withTimeout(5_000) { store.started.await() }
+            assertTrue(repository.state.value.saving)
+            assertTrue(repository.state.value.canEdit)
+            repository.setBranchPrefix("latest/")
+            store.gate!!.complete(Unit)
+            withTimeout(5_000) {
+                repository.state.first { !it.saving && it.saved.branchPrefix == "latest/" }
+            }
+            assertEquals(listOf("coalesced/", "latest/"), store.writes.map { it.branchPrefix })
+            assertFalse(repository.state.value.canSave)
+        } finally {
+            autosave.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun failedAutosaveWaitsForExplicitRetryOrAnotherEdit() = runBlocking {
+        val store = RecordingStore().apply { failWrite = true }
+        val repository = GitPreferencesRepository(store)
+        repository.load()
+        val autosave = launch(start = CoroutineStart.UNDISPATCHED) { repository.autosave() }
+        try {
+            repository.setBranchPrefix("retry/")
+            withTimeout(5_000) { repository.state.first { it.saveFailed } }
+            delay(850)
+            assertEquals(1, store.attempts)
+            assertEquals("retry/", repository.state.value.draft.branchPrefix)
+            store.failWrite = false
+            repository.retrySave()
+            withTimeout(5_000) { repository.state.first { !it.saving && it.saved.branchPrefix == "retry/" } }
+            assertEquals("retry/", repository.state.value.saved.branchPrefix)
+
+            store.failWrite = true
+            repository.setBranchPrefix("failed-again/")
+            withTimeout(5_000) { repository.state.first { it.saveFailed } }
+            store.failWrite = false
+            repository.setBranchPrefix("edited-retry/")
+            withTimeout(5_000) {
+                repository.state.first { !it.saving && it.saved.branchPrefix == "edited-retry/" }
+            }
+            assertEquals(4, store.attempts)
+            assertEquals(listOf("retry/", "edited-retry/"), store.writes.map { it.branchPrefix })
+        } finally {
+            autosave.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun sharedRootLeasesKeepTheWorkerAliveWhenOneRootLeaves() = runBlocking {
+        val store = RecordingStore().apply { gate = CompletableDeferred() }
+        val repository = GitPreferencesRepository(store)
+        repository.load()
+        val firstRoot = launch(start = CoroutineStart.UNDISPATCHED) { repository.autosave() }
+        val secondRoot = launch(start = CoroutineStart.UNDISPATCHED) { repository.autosave() }
+        var thirdRoot: kotlinx.coroutines.Job? = null
+        try {
+            repository.setBranchPrefix("shared/")
+            firstRoot.cancelAndJoin() // A different root still owns the pending debounce.
+            withTimeout(5_000) { store.started.await() }
+            thirdRoot = launch(start = CoroutineStart.UNDISPATCHED) { repository.autosave() }
+            secondRoot.cancelAndJoin() // Nor may that root cancel the shared in-flight write.
+            assertTrue(repository.state.value.saving)
+            store.gate!!.complete(Unit)
+            withTimeout(5_000) {
+                repository.state.first { !it.saving && it.saved.branchPrefix == "shared/" }
+            }
+            assertEquals(listOf("shared/"), store.writes.map { it.branchPrefix })
+            assertEquals(1, store.attempts)
+        } finally {
+            firstRoot.cancelAndJoin()
+            secondRoot.cancelAndJoin()
+            thirdRoot?.cancelAndJoin()
+        }
     }
 
     private class RecordingStore(var value: GitPreferences? = null) : GitPreferencesStore {
@@ -111,6 +202,7 @@ class GitPreferencesRepositoryTest {
         var reads = 0
         var failRead = false
         var failWrite = false
+        var attempts = 0
         val writes = mutableListOf<GitPreferences>()
         val started = CompletableDeferred<Unit>()
         var gate: CompletableDeferred<Unit>? = null
@@ -122,6 +214,7 @@ class GitPreferencesRepositoryTest {
         }
 
         override suspend fun write(preferences: GitPreferences) {
+            attempts++
             started.complete(Unit)
             gate?.await()
             check(!failWrite)

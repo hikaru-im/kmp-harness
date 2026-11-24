@@ -58,6 +58,7 @@ internal fun ConversationViewport(
     live: List<Message> = emptyList(),
     /** Opens a changed file on the Git page; a deleted file never offers it. */
     onOpenInGit: ((path: String) -> Unit)? = null,
+    canOpenPathInGit: (String) -> Boolean = { true },
     findOpen: Boolean = false,
     onCloseFind: () -> Unit = {},
 ) {
@@ -172,7 +173,7 @@ internal fun ConversationViewport(
                     liveIds = liveIds,
                     lastTextMessage = lastTextMessage,
                     onEditMessage = onEditMessage,
-                    onOpenInGit = onOpenInGit,
+                    onOpenInGit = onOpenInGit, canOpenPathInGit = canOpenPathInGit,
                 )
             }
             error?.let { message -> item { ConversationErrorCard(message, onRetry) } }
@@ -238,6 +239,7 @@ private fun ConversationTurnSection(
     lastTextMessage: Set<String>,
     onEditMessage: ((Message) -> Unit)?,
     onOpenInGit: ((path: String) -> Unit)?,
+    canOpenPathInGit: (String) -> Boolean,
 ) {
     Column(
         Modifier.fillMaxWidth().semantics { testTag = "conversation-turn:${turn.id}" },
@@ -259,7 +261,7 @@ private fun ConversationTurnSection(
                     onEdit = onEditMessage?.takeIf { message.role == MessageRole.USER && message.source == UserMessageSource }
                         ?.let { edit -> { edit(message) } },
                     live = streaming,
-                    onOpenInGit = onOpenInGit,
+                    onOpenInGit = onOpenInGit, canOpenPathInGit = canOpenPathInGit,
                 )
             }
         }
@@ -277,6 +279,7 @@ internal fun MessageCard(
     /** True for the tail that is still arriving; its reasoning and labels stay in progress. */
     live: Boolean = false,
     onOpenInGit: ((path: String) -> Unit)? = null,
+    canOpenPathInGit: (String) -> Boolean = { true },
 ) {
     val isHuman = message.role == MessageRole.USER && message.source == UserMessageSource
     val clipboard = LocalClipboardManager.current
@@ -296,11 +299,11 @@ internal fun MessageCard(
                         val changes = fileChanges[index]
                         when {
                             changes != null -> FileChangeCard(
-                                changes, "message:${message.id}:content:$index", onOpenInGit)
+                                changes, "message:${message.id}:content:$index", onOpenInGit, canOpenPathInGit)
                             // Every member after the run's first is drawn by that group card.
                             content is FileChangeContent -> Unit
                             else -> MessageContentView(content, "message:${message.id}:content:$index",
-                                isHuman, toolCalls, toolResults, live)
+                                isHuman, toolCalls, toolResults, live, onOpenInGit, canOpenPathInGit)
                         }
                     }
                 }
@@ -505,6 +508,8 @@ private fun MessageContentView(
     toolCalls: Map<String, ToolCallContent> = emptyMap(),
     toolResults: Map<String, ToolResultEntry> = emptyMap(),
     live: Boolean = false,
+    onOpenInGit: ((String) -> Unit)? = null,
+    canOpenPathInGit: (String) -> Boolean = { true },
 ) {
     when (content) {
         is TextContent -> if (human) HarnessText(content.text, Modifier.semantics { testTag = tag },
@@ -523,7 +528,8 @@ private fun MessageContentView(
             if (result != null) {
                 result.content.content.forEachIndexed { i, child ->
                     MessageContentView(child, "message:${result.messageId}:content:${result.index}:content:$i",
-                        toolCalls = toolCalls, toolResults = toolResults)
+                        toolCalls = toolCalls, toolResults = toolResults,
+                        onOpenInGit = onOpenInGit, canOpenPathInGit = canOpenPathInGit)
                 }
             } else ConversationMarkdown("```json\n${content.arguments}\n```", color = ConversationAppearance.muted)
         }
@@ -531,11 +537,12 @@ private fun MessageContentView(
         // outcome, and a failed call gets no separate surface: the error text only shows up if the assistant
         // repeats it in its reply. Only conversation-level errors (capacity, submit failures) use the aside.
         is ToolResultContent -> ActivityDisclosure(toolResultLabel(toolCalls[content.toolCallId]), HarnessIconName.Host, tag) {
-            content.content.forEachIndexed { i, child -> MessageContentView(child, "$tag:content:$i", toolCalls = toolCalls) }
+            content.content.forEachIndexed { i, child -> MessageContentView(child, "$tag:content:$i", toolCalls = toolCalls,
+                onOpenInGit = onOpenInGit, canOpenPathInGit = canOpenPathInGit) }
         }
         // Only reached when a file change is nested inside a disclosure; transcript rows are grouped
         // by MessageCard before this composable sees them, so this card has no Git navigation.
-        is FileChangeContent -> FileChangeCard(listOf(content), "$tag:file-change")
+        is FileChangeContent -> FileChangeCard(listOf(content), "$tag:file-change", onOpenInGit, canOpenPathInGit)
     }
 }
 

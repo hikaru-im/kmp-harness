@@ -34,10 +34,16 @@ import im.hikaru.harness.client.settings.MemoryShortcutsStore
 import im.hikaru.harness.client.settings.ShortcutPlatform
 import im.hikaru.harness.client.settings.ShortcutsRepository
 import im.hikaru.harness.client.shell.HarnessChangesPage
+import im.hikaru.harness.client.shell.HarnessNewTabPage
 import im.hikaru.harness.client.shell.LocalHarnessPaneTab
+import im.hikaru.harness.client.shell.HarnessTabStripState
+import im.hikaru.harness.client.shell.LocalHarnessMainRegion
+import im.hikaru.harness.client.shell.LocalHarnessTabStrip
 import im.hikaru.harness.client.shell.PageId
 import im.hikaru.harness.client.shell.SettingsSection
 import im.hikaru.harness.desktop.connection.LocalConnection
+import im.hikaru.harness.desktop.window.HarnessTabDragState
+import im.hikaru.harness.desktop.window.rememberHarnessTabMainRegion
 import im.hikaru.harness.ui.foundation.HarnessThemeMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -70,117 +76,20 @@ class GitSettingsRouteInteractionTest {
             onNodeWithTag("settings:git:preferences:branch-prefix").assertIsEnabled()
             onNodeWithTag("git-page").assertDoesNotExist()
             onNodeWithTag("git-unavailable").assertDoesNotExist()
-            clickGitNode(scrollGitNodeIntoView(onNodeWithTag("settings:git:repository-operations")))
-            onNodeWithTag("git-unavailable").assertExists()
-            onNodeWithTag("settings:git:preferences").assertDoesNotExist()
-            enterGitPreferences()
-            onNodeWithTag("settings:git:preferences:branch-prefix").assertIsEnabled()
+            onNodeWithTag("settings:git:repository-operations").assertDoesNotExist()
+            onNodeWithTag("settings:git:preferences").assertExists()
         }
 
     @Test
-    fun restoredLegacyChangesTabOpensOperationsButPlainGitRouteOpensPreferences() =
+    fun changesToolIsRemovedWhenTheProductionAppHasNoBoundThreadPanel() =
         runSkikoComposeUiTest(size = Size(1440f, 900f)) {
-            val plainGit = PageId.Settings(SettingsSection.Git)
-            var tab by mutableStateOf(HarnessChangesPage.copy(page = plainGit))
             setContent {
-                CompositionLocalProvider(LocalHarnessPaneTab provides tab) { HarnessApp(connection = null) }
-            }
-            onNodeWithTag("git-unavailable").assertExists()
-            onNodeWithTag("settings:git:preferences").assertDoesNotExist()
-            runOnIdle { tab = tab.copy(id = "settings-git") }
-            onNodeWithTag("settings:git:preferences").assertIsDisplayed()
-            onNodeWithTag("git-unavailable").assertDoesNotExist()
-        }
-
-    @Test
-    fun captureIntegratedGitAndWorktreesForReview() {
-        val directory = System.getenv("HARNESS_GIT_SETTINGS_REVIEW_DIR")?.takeIf { it.isNotBlank() }?.let(::File) ?: return
-        directory.mkdirs()
-        for ((width, height) in listOf(1440 to 900, 600 to 800)) {
-            for (theme in listOf(HarnessThemeMode.Light, HarnessThemeMode.Dark)) {
-                val fixture = GitRouteFixture()
-                runSkikoComposeUiTest(size = Size(width.toFloat(), height.toFloat())) {
-                    setGitRouteContent(fixture) {
-                        HarnessApp(fixture.connection, initialDestination = HarnessDestination.Settings,
-                            connectionTransport = ConnectionTransport.Local, gitBackend = fixture.backend,
-                            gitInitialCwd = GitWorktreesPageFixture.root, themeMode = theme)
-                    }
-                    enterRepositoryOperations()
-                    fun save(page: String) {
-                        settleGitLayout()
-                        val bitmap = onRoot().captureToImage()
-                        Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
-                            val bytes = image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes } ?: error("PNG encoding failed")
-                            File(directory, "$page-$width-$height-${theme.name.lowercase()}.png").writeBytes(bytes)
-                        }
-                    }
-                    onNodeWithTag("git-repository-path").assertDoesNotExist()
-                    onAllNodesWithText(GitWorktreesPageFixture.root).assertCountEquals(1)
-                    save("git")
-                    selectWorktrees()
-                    awaitRepository(GitWorktreesPageFixture.root)
-                    onNodeWithTag("git-repository-path").assertDoesNotExist()
-                    onAllNodesWithTag("git-repository-root").assertCountEquals(1)
-                    save("worktrees")
+                CompositionLocalProvider(LocalHarnessPaneTab provides HarnessNewTabPage) {
+                    HarnessApp(connection = null)
                 }
             }
+            onNodeWithTag("new-tab-tool-changes").assertDoesNotExist()
         }
-    }
-
-    @Test
-    fun mouseSettingsAndSessionDirectorySelectionEnterGitAndWorktreesWithActualRepository() {
-        for ((width, height) in listOf(1440 to 900, 600 to 800)) {
-            val f = GitRouteFixture()
-            runSkikoComposeUiTest(size = Size(width.toFloat(), height.toFloat())) {
-                setGitRouteContent(f) { HarnessApp(f.connection, initialDestination = HarnessDestination.Settings,
-                    connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
-                    gitInitialCwd = GitWorktreesPageFixture.root, themeMode = HarnessThemeMode.Light) }
-                if (width == 600) {
-                    onNodeWithTag("navigator-scrim").assertIsDisplayed()
-                    onNodeWithTag("navigator-overlay").assertIsDisplayed()
-                }
-                enterRepositoryOperations()
-                onNodeWithText("会话目录 / 本机初始目录").assertDoesNotExist()
-                onNodeWithTag("git-repository-path").assertDoesNotExist()
-                onAllNodesWithText(GitWorktreesPageFixture.root).assertCountEquals(1)
-                if (width == 600) {
-                    onNodeWithTag("settings-navigator").assertDoesNotExist()
-                } else {
-                    onNodeWithTag("settings-navigator").assertIsDisplayed()
-                    onNodeWithTag("settings-row-git").assertIsSelected()
-                }
-                openDirectoryMenu(f)
-                val menu = onNodeWithTag("git-session-cwd-menu").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                assertTrue(menu.width in 1f..width.toFloat())
-                assertTrue(menu.height in 1f..321f)
-                clickGitNode(scrollGitNodeIntoView(directoryOption(GitWorktreesPageFixture.longRoot)))
-                awaitRepository(GitWorktreesPageFixture.longRoot)
-                awaitEnabledPicker()
-                assertEquals(GitWorktreesPageFixture.longRoot, f.reads.discoveries.last().second)
-                assertEquals(GitWorktreesPageFixture.longRoot, f.reads.statusReads.last().root)
-                assertEquals(GitWorktreesPageFixture.binding.hostId, f.reads.statusReads.last().binding.hostId)
-                onNodeWithTag("git-repository-root").assertTextEquals(GitWorktreesPageFixture.longRoot)
-                val picker = onNodeWithTag("git-session-cwd").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-                assertTrue(picker.height in 36f..100f, "a long cwd must not expand the compact directory control")
-                assertTrue(picker.left >= 0f && picker.right <= width.toFloat())
-                scrollGitNodeIntoView(onNodeWithTag("git-diff-source"))
-                assertNotEquals(picker, onNodeWithTag("git-session-cwd").fetchSemanticsNode().boundsInRoot,
-                    "directory selection now belongs to the page's repository card")
-                selectWorktrees()
-                if (width == 600) {
-                    onNodeWithTag("settings-navigator").assertDoesNotExist()
-                } else {
-                    onNodeWithTag("settings-navigator").assertIsDisplayed()
-                    onNodeWithTag("settings-row-worktrees").assertIsSelected()
-                }
-                onNodeWithTag("settings-content-worktrees").assertIsDisplayed()
-                onNodeWithTag("worktrees-page").assertIsDisplayed()
-                awaitRepository(GitWorktreesPageFixture.longRoot)
-                assertTrue(f.reads.creations.isEmpty())
-                assertTrue(f.reads.switches.isEmpty())
-            }
-        }
-    }
 
     @Test
     fun sessionPickerRejectsMouseAndRetainedOptionDuringDiscoveryAndDataReads() {
@@ -192,10 +101,10 @@ class GitSettingsRouteInteractionTest {
                 setGitRouteContent(f) { HarnessApp(f.connection, initialDestination = HarnessDestination.Settings,
                     connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
                     gitInitialCwd = GitWorktreesPageFixture.root) }
-                enterRepositoryOperations()
+                enterWorktrees()
                 onNodeWithText("会话目录 / 本机初始目录").assertDoesNotExist()
                 onNodeWithTag("git-repository-path").assertDoesNotExist()
-                onAllNodesWithText(GitWorktreesPageFixture.root).assertCountEquals(1)
+                onNodeWithTag("git-repository-root").assertTextContains(GitWorktreesPageFixture.root)
                 val oldOption = retainClearOption(f)
                 runOnIdle { f.reads.discoveryGate = discovery; f.reads.readGate = reads }
                 openDirectoryMenu(f)
@@ -233,153 +142,6 @@ class GitSettingsRouteInteractionTest {
         } finally { discovery.complete(Unit); reads.complete(Unit) }
     }
 
-    @Test fun checkoutDisablesCompleteRouteSessionPicker() = mutationBlocksPicker(Mutation.Checkout)
-    @Test fun creationDisablesCompleteRouteSessionPicker() = mutationBlocksPicker(Mutation.Create)
-    @Test fun commitDisablesCompleteRouteSessionPicker() = mutationBlocksPicker(Mutation.Commit)
-
-    @Test
-    fun exportSettingsGitReplicaPreflight() {
-        val output = System.getenv("HARNESS_GIT_SETTINGS_REPLICA_DIAGNOSTIC_DIR")?.takeIf { it.isNotBlank() }
-            ?.let { File(it).canonicalFile.toPath() } ?: return
-        val referenceDir = Path.of(requireNotNull(System.getenv("HARNESS_GIT_SETTINGS_REPLICA_REFERENCE_DIR")
-            ?.takeIf { it.isNotBlank() }) { "A nonblank Settings reference directory is required" }).toRealPath()
-        val baseline = referenceDir.resolve("component.json").toRealPath()
-        require(baseline.startsWith(referenceDir) && Files.isRegularFile(baseline)) {
-            "Reference manifest must resolve to a file inside the configured reference directory"
-        }
-        require(!Files.exists(output) && !output.startsWith(referenceDir) && !referenceDir.startsWith(output)) {
-            "Diagnostic directory must be new and separate from the baseline"
-        }
-        val referenceBytes = Files.readAllBytes(baseline) // Never open reference images.
-        val reference = Json.parseToJsonElement(referenceBytes.decodeToString()).jsonObject
-        fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.content
-        require(reference.text("schema") == "replica-component/v1" && reference.text("kind") == "reference" &&
-            reference.text("component") == "settings-git-page" && reference.getValue("complete").jsonPrimitive.boolean)
-        val meta = reference.getValue("meta").jsonObject
-        val width = meta.getValue("width").jsonPrimitive.int
-        val height = meta.getValue("height").jsonPrimitive.int
-        val scale = meta.getValue("density").jsonPrimitive.float
-        require(meta.text("theme") == "light" && width == 2554 && height == 1317 && scale == 1f)
-        val blockers = linkedMapOf(
-            "branchPrefix" to "The branch name field creates and checks out a single branch; it is not a saved prefix.",
-            "forcePush" to "The route has local checkout and commit actions, not a force-push preference.",
-            "draftPullRequest" to "The route has no pull-request creation or draft preference.",
-            "commitInstructions" to "The commit form edits a message for one commit, not saved generation instructions.",
-            "pullRequestInstructions" to "The route has no saved pull-request generation instructions.",
-        )
-        val contract = buildJsonObject {
-            putJsonArray("parts") { blockers.keys.forEach { add(it) } }
-            put("target", "branchPrefix")
-            putJsonArray("states") { add("default"); add("hover"); add("focus") }
-        }
-        val referenceContract = reference.getValue("contract").jsonObject
-        require(referenceContract.keys == contract.keys && referenceContract == contract) {
-            "Reference does not match the audited Settings Git parts, target, and states"
-        }
-
-        val fixture = GitRouteFixture()
-        runSkikoComposeUiTest(size = Size(width * scale, height * scale)) {
-            setGitRouteContent(fixture) {
-                CompositionLocalProvider(LocalDensity provides Density(scale)) {
-                    HarnessApp(fixture.connection, initialDestination = HarnessDestination.Settings,
-                        connectionTransport = ConnectionTransport.Local, gitBackend = fixture.backend,
-                        gitInitialCwd = GitWorktreesPageFixture.root, themeMode = HarnessThemeMode.Light)
-                }
-            }
-            enterRepositoryOperations()
-            settleGitLayout()
-            val routeTag = "settings-content-git"
-            val route = onNodeWithTag(routeTag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
-            val root = onRoot().fetchSemanticsNode()
-            val viewport = root.boundsInRoot
-            val windowViewport = root.boundsInWindow
-            val measuredScale = route.layoutInfo.density.density
-            assertEquals(scale, measuredScale)
-            assertEquals(Rect(0f, 0f, width * scale, height * scale), viewport)
-            assertEquals(viewport.size, windowViewport.size)
-
-            // Corroborate the SettingsGitPage source audit with live labels. Hits are prompts
-            // for review, not proof of an equivalent feature; never export raw semantics text.
-            val labels = linkedMapOf(
-                "branchPrefix" to listOf("branch prefix", "分支前缀", "分支名称前缀"),
-                "forcePush" to listOf("force push", "强制推送"),
-                "draftPullRequest" to listOf("draft pull request", "草稿拉取请求", "草稿 PR"),
-                "commitInstructions" to listOf("commit instructions", "提交说明", "提交指令"),
-                "pullRequestInstructions" to listOf("pull request instructions", "拉取请求说明", "PR 说明"),
-            )
-            val descendants = hasAnyAncestor(hasTestTag(routeTag))
-            val labelHits = labels.mapValues { (_, candidates) ->
-                onAllNodes(descendants and SemanticsMatcher("contains a reference setting label") { node ->
-                    val text = node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }
-                    val descriptions = node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty()
-                    (text + descriptions).any { label -> candidates.any { label.contains(it, ignoreCase = true) } }
-                }, useUnmergedTree = true).fetchSemanticsNodes().size
-            }
-            val bitmap = onRoot().captureToImage()
-            assertEquals(width, bitmap.width)
-            assertEquals(height, bitmap.height)
-            val png = Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
-                image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes } ?: error("Settings diagnostic PNG encoding failed")
-            }
-            fun ByteArray.sha256() = MessageDigest.getInstance("SHA-256").digest(this).toHexString()
-            fun rectJson(rect: Rect) = buildJsonObject {
-                put("x0", rect.left); put("y0", rect.top); put("w", rect.width); put("h", rect.height)
-            }
-            val imageName = "settings-git-page-unpaired.png"
-            val manifest = buildJsonObject {
-                put("schema", "replica-component/v1"); put("kind", "probe"); put("complete", false)
-                put("component", "settings-git-page"); put("capturedAt", Instant.now().toString())
-                put("referenceSha256", referenceBytes.sha256()); put("contract", contract)
-                putJsonObject("meta") {
-                    put("theme", "light"); put("width", bitmap.width); put("height", bitmap.height); put("density", measuredScale)
-                }
-                putJsonObject("source") {
-                    put("kind", "compose-jvm"); put("testClass", GitSettingsRouteInteractionTest::class.java.name)
-                    put("route", "Settings > Git > 仓库操作"); put("fixture", "synthetic, no mutations")
-                }
-                putJsonObject("diagnostic") {
-                    put("status", "UNPAIRED"); put("image", imageName); put("imageSha256", png.sha256())
-                    put("viewportBoundsInRoot", rectJson(viewport))
-                    put("viewportBoundsInWindow", rectJson(windowViewport))
-                    putJsonObject("observedBoundsInRoot") {
-                        // git-page is the title; neither this nor the route is paired with the reference root.
-                        for (tag in listOf(routeTag, "git-page", "git-page-column", "git-session-cwd", "git-refresh",
-                            "git-branch-create-name", "git-commit-open")) {
-                            val node = onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
-                            val bounds = node.boundsInRoot
-                            assertTrue(bounds.width > 0f && bounds.height > 0f && bounds.left >= viewport.left &&
-                                bounds.top >= viewport.top && bounds.right <= viewport.right && bounds.bottom <= viewport.bottom,
-                                "$tag bounds $bounds are outside captured viewport $viewport")
-                            assertEquals(bounds.translate(windowViewport.topLeft - viewport.topLeft), node.boundsInWindow)
-                            put(tag, rectJson(bounds))
-                        }
-                    }
-                    putJsonObject("referenceLabelHits") { labelHits.forEach { (part, count) -> put(part, count) } }
-                    putJsonObject("unmatchedParts") { blockers.forEach { (part, reason) -> put(part, reason) } }
-                }
-            }
-            val manifestBytes = Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), manifest).encodeToByteArray()
-            Files.createDirectory(output)
-            val created = mutableListOf<Path>()
-            fun writeNew(name: String, bytes: ByteArray) {
-                val path = output.resolve(name)
-                Files.newOutputStream(path, CREATE_NEW, WRITE).use { stream ->
-                    created.add(path)
-                    stream.write(bytes)
-                }
-            }
-            try {
-                writeNew(imageName, png)
-                writeNew("component.json", manifestBytes)
-            } catch (failure: Throwable) {
-                for (path in created.asReversed() + output) {
-                    runCatching { Files.deleteIfExists(path) }.exceptionOrNull()?.let(failure::addSuppressed)
-                }
-                throw failure
-            }
-        }
-    }
-
     @Test
     fun worktreeNewChatBindsDirectoryReturnsHomeWithoutCreatingASession() {
         val f = GitRouteFixture()
@@ -387,8 +149,7 @@ class GitSettingsRouteInteractionTest {
             setGitRouteContent(f) { HarnessApp(f.connection, initialDestination = HarnessDestination.Settings,
                 connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
                 gitInitialCwd = GitWorktreesPageFixture.root, themeMode = HarnessThemeMode.Light) }
-            enterRepositoryOperations()
-            selectWorktrees()
+            enterWorktrees()
             awaitRepository(GitWorktreesPageFixture.root)
             clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-worktree-new-chat"),
                 "git-worktrees-list").assertIsEnabled())
@@ -410,7 +171,7 @@ class GitSettingsRouteInteractionTest {
             setGitRouteContent(f) { HarnessApp(f.connection, initialDestination = HarnessDestination.Settings,
                 connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
                 gitInitialCwd = GitWorktreesPageFixture.root) }
-            enterRepositoryOperations()
+            enterWorktrees()
             openDirectoryMenu(f)
             val oldClear = requireNotNull(onNodeWithTag("menu:0").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
             clickGitNode(scrollGitNodeIntoView(directoryOption(GitWorktreesPageFixture.longRoot)))
@@ -438,7 +199,7 @@ class GitSettingsRouteInteractionTest {
         runSkikoComposeUiTest(size = Size(600f, 800f)) {
             setGitRouteContent(f) { HarnessApp(connection, initialDestination = HarnessDestination.Settings,
                 connectionTransport = transport, gitBackend = f.backend, gitInitialCwd = GitWorktreesPageFixture.root) }
-            enterRepositoryOperations()
+            enterWorktrees()
             val oldClear = retainClearOption(f)
             val oldBinding = f.reads.discoveries.last().first
             runOnIdle { connection = f.newConnection() }
@@ -460,63 +221,190 @@ class GitSettingsRouteInteractionTest {
         }
     }
 
-    private fun mutationBlocksPicker(mutation: Mutation) {
+    @Test
+    fun newTabChangesCreatesAndReusesWorkspaceTabWhileConversationStaysSelected() {
         val f = GitRouteFixture()
-        val gate = CompletableDeferred<Unit>()
-        if (mutation == Mutation.Commit) f.reads.changes = listOf(GitChange("staged.kt", indexStatus = 'M', worktreeStatus = ' '))
-        f.reads.switchGate = gate
-        f.reads.creationGate = gate
-        f.backend.commitGate = gate
-        try {
-            runSkikoComposeUiTest(size = Size(600f, 800f)) {
-                setGitRouteContent(f) { HarnessApp(f.connection, initialDestination = HarnessDestination.Settings,
-                    connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
-                    gitInitialCwd = GitWorktreesPageFixture.root) }
-                enterRepositoryOperations()
-                onNodeWithText("会话目录 / 本机初始目录").assertDoesNotExist()
-                onNodeWithTag("git-repository-path").assertDoesNotExist()
-                onAllNodesWithText(GitWorktreesPageFixture.root).assertCountEquals(1)
-                val oldOption = retainClearOption(f)
-                when (mutation) {
-                    Mutation.Checkout -> {
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-checkout-branch")))
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("menu:2")))
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-checkout-submit")).assertIsEnabled())
-                        waitUntil { f.reads.switches.size == 1 }
-                    }
-                    Mutation.Create -> {
-                        selectWorktrees()
-                        onNodeWithTag("git-worktree-create-path").performScrollTo().performTextReplacement("/test-only/created")
-                        onNodeWithTag("git-worktree-create-branch").performScrollTo().performTextReplacement("codex/route-picker")
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-worktree-create-submit")).assertIsEnabled())
-                        waitUntil { f.reads.creations.size == 1 }
-                    }
-                    Mutation.Commit -> {
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-commit-open")))
-                        onNodeWithTag("git-commit-message").performTextReplacement("controlled route commit")
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-commit-submit")).assertIsEnabled())
-                        waitUntil { f.backend.commits.size == 1 }
-                        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("git-commit-close")))
-                    }
-                }
-                awaitDisabledPicker()
-                val before = f.reads.discoveries.size
-                assertDisabledPickerRejectsMouse()
-                invokeRetainedSemanticsAction(oldOption)
-                assertSelectedDirectory(GitWorktreesPageFixture.root)
-                assertEquals(before, f.reads.discoveries.size)
-                assertEquals(1, f.reads.switches.size + f.reads.creations.size + f.backend.commits.size)
-                runOnIdle { gate.complete(Unit) }
-                awaitEnabledPicker()
+        f.reads.changes = listOf(GitChange("src/owned.kt", indexStatus = ' ', worktreeStatus = 'M'))
+        val tabs = HarnessTabStripState(listOf(HarnessNewTabPage), HarnessNewTabPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(1600f, 1000f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend)
             }
-        } finally { gate.complete(Unit) }
+            waitUntil { onAllNodesWithTag("new-tab-tool-changes").fetchSemanticsNodes().isNotEmpty() }
+            clickGitNode(onNodeWithTag("new-tab-tool-changes"))
+            onNodeWithTag("harness-tab-changes").assertIsDisplayed().assertIsSelected()
+            waitUntil { onAllNodesWithTag("git-changes-file-src/owned.kt").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("git-changes-panel").assertIsDisplayed()
+            System.getenv("HARNESS_WORKSPACE_CHANGES_CAPTURE")?.let { path ->
+                val output = File(path)
+                check(!output.exists()) { "Choose a fresh workspace Changes capture path" }
+                output.parentFile.mkdirs()
+                Image.makeFromBitmap(onRoot().captureToImage().asSkiaBitmap()).use { image ->
+                    output.writeBytes(requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes)
+                }
+            }
+            assertEquals(PageId.Thread("source"), tabs.conversationPage)
+            assertEquals(PageId.Changes, tabs.activeTab?.page)
+            clickGitNode(onNodeWithTag("harness-tab-new-tab"))
+            onNodeWithTag("harness-tab-new-tab").assertIsSelected()
+            onNodeWithTag("git-changes-panel").assertDoesNotExist()
+            onNodeWithTag("harness-tab-changes").assertIsDisplayed().assertIsNotSelected()
+            clickGitNode(onNodeWithTag("new-tab-tool-changes"))
+            onNodeWithTag("harness-tab-changes").assertIsSelected()
+            onNodeWithTag("git-changes-file-src/owned.kt").assertIsDisplayed()
+            assertEquals(1, tabs.tabs.count { it.page == PageId.Changes }, "reopening selects the same tool")
+            clickGitNode(onNodeWithTag("harness-tab-close-changes"))
+            onNodeWithTag("harness-tab-changes").assertDoesNotExist()
+            onNodeWithTag("git-changes-panel").assertDoesNotExist()
+            onNodeWithTag("new-tab-tool-changes").assertIsDisplayed()
+            assertEquals(PageId.Thread("source"), tabs.conversationPage)
+        }
     }
 
-    private fun ComposeUiTest.setGitRouteContent(f: GitRouteFixture, content: @Composable () -> Unit) {
+    @Test
+    fun workspaceChangesWithoutThreadDoesNotBorrowInitialRepository() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(GitChange("src/should-not-appear.kt", indexStatus = ' ', worktreeStatus = 'M'))
+        val tabs = HarnessTabStripState(listOf(HarnessNewTabPage), HarnessNewTabPage.id,
+            initialConversation = PageId.Home).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(1600f, 1000f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    gitInitialCwd = GitWorktreesPageFixture.root)
+            }
+            waitUntil { onAllNodesWithTag("new-tab-tool-changes").fetchSemanticsNodes().isNotEmpty() }
+            clickGitNode(onNodeWithTag("new-tab-tool-changes"))
+            onNodeWithTag("harness-tab-changes").assertIsSelected()
+            onNodeWithTag("git-changes-panel").assertIsDisplayed()
+            onNodeWithTag("git-changes-error").assertIsDisplayed()
+            onNodeWithTag("git-changes-file-src/should-not-appear.kt").assertDoesNotExist()
+            onNodeWithTag("git-changes-filter").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun workspaceChangesFollowsThreadCwdAndClearsImmediatelyAcrossOwnerAndHostFences() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(GitChange("src/first.kt", indexStatus = ' ', worktreeStatus = 'M'))
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        var connection: Connection? by mutableStateOf(f.connection)
+        runSkikoComposeUiTest(size = Size(1600f, 1000f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend)
+            }
+            waitUntil { onAllNodesWithTag("git-changes-file-src/first.kt").fetchSemanticsNodes().isNotEmpty() }
+            clickGitNode(onNodeWithTag("git-changes-options"))
+            val refresh = requireNotNull(onNodeWithTag("git-changes-refresh").fetchSemanticsNode()
+                .config[SemanticsActions.OnClick].action)
+            clickGitNode(onNodeWithTag("git-changes-options"))
+            val gate = CompletableDeferred<Unit>()
+            runOnIdle {
+                f.reads.discoveryGate = gate
+                f.reads.changes = listOf(GitChange("src/second.kt", indexStatus = ' ', worktreeStatus = 'M'))
+                tabs.selectConversation(PageId.Thread("long-directory"))
+            }
+            waitUntil { f.reads.discoveries.any { it.second == GitWorktreesPageFixture.longRoot } }
+            onNodeWithTag("harness-tab-changes").assertIsSelected()
+            onNodeWithTag("git-changes-file-src/first.kt").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-src/second.kt").assertDoesNotExist()
+            invokeRetainedSemanticsAction(refresh)
+            runOnIdle { f.reads.discoveryGate = null; gate.complete(Unit) }
+            waitUntil { onAllNodesWithTag("git-changes-file-src/second.kt").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("git-changes-file-src/first.kt").assertDoesNotExist()
+            runOnIdle { tabs.selectConversation(PageId.Home) }
+            waitUntil { onAllNodesWithTag("git-changes-error").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("git-changes-file-src/second.kt").assertDoesNotExist()
+            assertEquals(1, tabs.tabs.size)
+            runOnIdle { connection = null }
+            waitUntil { onAllNodesWithTag("git-changes-error").fetchSemanticsNodes().isNotEmpty() }
+            val discoveries = f.reads.discoveries.size
+            invokeRetainedSemanticsAction(refresh)
+            onNodeWithTag("git-changes-file-src/first.kt").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-src/second.kt").assertDoesNotExist()
+            assertEquals(discoveries, f.reads.discoveries.size)
+        }
+    }
+
+    @Test
+    fun transcriptRevealOpensOwnedChangesAndRetainedActionCannotCrossThreadOwner() {
+        val f = GitRouteFixture()
+        val root = GitWorktreesPageFixture.root
+        val allowed = "$root/src/allowed.kt"
+        val relative = "src/relative.kt"
+        val traversal = "$root/../outside.kt"
+        val outside = "${GitWorktreesPageFixture.longRoot}/outside.kt"
+        val patch = "diff --git a/src/allowed.kt b/src/allowed.kt\\n--- a/src/allowed.kt\\n+++ b/src/allowed.kt\\n@@ -1 +1 @@\\n-old\\n+new\\n"
+        f.sessionHistory["source"] = listOf(Message(
+            id = "assistant-source", role = MessageRole.ASSISTANT,
+            content = listOf(
+                FileChangeContent(allowed, FileChangeKind.MODIFIED, 1, 1, patch),
+                FileChangeContent(relative, FileChangeKind.MODIFIED, 1, 1, patch),
+                FileChangeContent(traversal, FileChangeKind.MODIFIED, 1, 1, patch),
+                FileChangeContent(outside, FileChangeKind.MODIFIED, 1, 1, patch),
+            ), source = ModelMessageSource("fixture", "synthetic"),
+        ))
+        f.sessionHistory["second"] = listOf(Message(
+            id = "assistant-second", role = MessageRole.ASSISTANT,
+            content = listOf(FileChangeContent("${GitWorktreesPageFixture.longRoot}/src/other.kt",
+                FileChangeKind.MODIFIED, 1, 0, patch)), source = ModelMessageSource("fixture", "synthetic"),
+        ))
+        f.reads.changes = listOf(GitChange("src/allowed.kt", indexStatus = 'M', worktreeStatus = ' '))
+        f.reads.patch = patch
+        val tabs = HarnessTabStripState(emptyList(), initialActive = "", initialConversation = PageId.Thread("source"))
+        runSkikoComposeUiTest(size = Size(1200f, 900f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, initialDestination = HarnessDestination.Harness,
+                    connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    gitInitialCwd = root)
+            }
+            waitUntil { onAllNodesWithTag("message:assistant-source:content:0:file:$allowed").fetchSemanticsNodes().isNotEmpty() }
+            listOf(relative, traversal, outside).forEachIndexed { index, path ->
+                clickGitNode(onNodeWithTag("message:assistant-source:content:0:file:$path"))
+                onNodeWithTag("message:assistant-source:content:0:open:$path").assertDoesNotExist()
+            }
+            clickGitNode(onNodeWithTag("message:assistant-source:content:0:file:$allowed"))
+            val oldAction = requireNotNull(onNodeWithTag("message:assistant-source:content:0:open:$allowed")
+                .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
+            clickGitNode(onNodeWithTag("message:assistant-source:content:0:open:$allowed"))
+            waitUntil { onAllNodesWithTag("git-changes-panel").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("harness-tab-changes").assertIsDisplayed().assertIsSelected()
+            assertEquals(HarnessChangesPage.id, tabs.activeId)
+            assertEquals(PageId.Changes, tabs.activeTab?.page)
+            val revealedTitle = onNodeWithTag("git-diff-file-title", useUnmergedTree = true)
+                .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+            assertTrue(revealedTitle.contains("src/allowed.kt"), "the workspace Changes tab must reveal the authorized file: $revealedTitle")
+            assertTrue(f.reads.diffReads.any { it.first.root == root },
+                "the authorized reveal must read the selected file through this thread's repository")
+
+            runOnIdle { tabs.selectConversation(PageId.Thread("second")) }
+            waitUntil { f.reads.discoveries.any { it.second == GitWorktreesPageFixture.longRoot } }
+            waitUntil { onAllNodesWithTag("message:assistant-second:content:0:file:${GitWorktreesPageFixture.longRoot}/src/other.kt")
+                .fetchSemanticsNodes().isNotEmpty() }
+            val readsBeforeStaleClick = f.reads.diffReads.size
+            invokeRetainedSemanticsAction(oldAction)
+            onNodeWithTag("git-changes-panel").assertIsDisplayed()
+            onNodeWithTag("git-diff-file-title", useUnmergedTree = true).assertDoesNotExist()
+            assertEquals("changes", tabs.activeId, "the existing workspace Changes tab remains selected")
+            assertEquals(readsBeforeStaleClick, f.reads.diffReads.size,
+                "a retained callback from the old panel owner must not read or reveal into the next thread")
+        }
+    }
+
+    private fun ComposeUiTest.setGitRouteContent(
+        f: GitRouteFixture,
+        tabStrip: HarnessTabStripState? = null,
+        content: @Composable () -> Unit,
+    ) {
         setContent {
             val shortcuts = remember { ShortcutsRepository(MemoryShortcutsStore(), ShortcutPlatform.Windows) }
+            val mainRegion = tabStrip?.let {
+                rememberHarnessTabMainRegion(it, remember { HarnessTabDragState() }, paneHeaders = true)
+            }
             CompositionLocalProvider(LocalGitSelectEventObserver provides f.selectObserver,
-                LocalShortcutsRepository provides shortcuts) {
+                LocalShortcutsRepository provides shortcuts, LocalHarnessTabStrip provides tabStrip,
+                LocalHarnessMainRegion provides mainRegion) {
                 // Observe the complete app hit path without consuming or replacing any input.
                 Box(Modifier.fillMaxSize().pointerInput(f) {
                     f.events.add("app-probe-start")
@@ -546,31 +434,11 @@ class GitSettingsRouteInteractionTest {
         // The scrollable Settings frame can retain its last position after visiting repository operations.
         onNodeWithTag("settings:git:preferences").performScrollTo().assertIsDisplayed()
     }
-    private fun ComposeUiTest.enterRepositoryOperations() {
-        enterGitPreferences()
-        clickGitNode(scrollGitNodeIntoView(onNodeWithTag("settings:git:repository-operations")))
+    private fun ComposeUiTest.enterWorktrees() {
+        clickGitNode(onNodeWithTag("settings-row-worktrees").assertIsDisplayed())
         awaitRepository(GitWorktreesPageFixture.root)
         awaitEnabledPicker()
-        onNodeWithTag("settings-content-git").assertIsDisplayed()
-        onNodeWithTag("navigator-scrim").assertDoesNotExist()
-        onNodeWithTag("navigator-overlay").assertDoesNotExist()
-    }
-    private fun ComposeUiTest.selectWorktrees() {
-        if (onAllNodesWithTag("settings-navigator").fetchSemanticsNodes().isEmpty()) {
-            // This headless shell has no native title bar; use the production sidebar shortcut.
-            scrollGitNodeIntoView(onNodeWithTag("git-session-cwd"))
-                .performSemanticsAction(SemanticsActions.RequestFocus) { request -> assertTrue(request()) }
-            onRoot().performKeyInput {
-                keyDown(Key.CtrlLeft); keyDown(Key.ShiftLeft); pressKey(Key.S)
-                keyUp(Key.ShiftLeft); keyUp(Key.CtrlLeft)
-            }
-            waitUntil(timeoutMillis = 5_000) {
-                onAllNodesWithTag("settings-navigator").fetchSemanticsNodes().isNotEmpty()
-            }
-            onNodeWithTag("navigator-scrim").assertIsDisplayed()
-            onNodeWithTag("navigator-overlay").assertIsDisplayed()
-        }
-        clickGitNode(onNodeWithTag("settings-row-worktrees").assertIsDisplayed())
+        onNodeWithTag("settings-content-worktrees").assertIsDisplayed()
         onNodeWithTag("navigator-scrim").assertDoesNotExist()
         onNodeWithTag("navigator-overlay").assertDoesNotExist()
     }
@@ -709,6 +577,7 @@ private class GitRouteFixture {
     val backend = GitRouteCommitAdapter(reads)
     private val gateway = ApiGateway()
     val connection: Connection
+    val sessionHistory = mutableMapOf<String, List<Message>>()
     var sessionListResult = AtomicReference(SessionListResult())
         private set
     init {
@@ -729,15 +598,19 @@ private class GitRouteFixture {
                 override suspend fun list(): List<SessionSummary> {
                     result.updateAndGet { SessionListResult(attempts = it.attempts + 1) }
                     return try {
-                        listOf(
-                            SessionSummary(SessionId("source"), 1L, GitWorktreesPageFixture.root),
-                            SessionSummary(SessionId("long-directory"), 2L, GitWorktreesPageFixture.longRoot),
-                        ).also { sessions -> result.updateAndGet { it.copy(cwds = sessions.map { session -> session.cwd }) } }
+                        buildList {
+                            add(SessionSummary(SessionId("source"), 1L, GitWorktreesPageFixture.root))
+                            add(SessionSummary(SessionId("long-directory"), 2L, GitWorktreesPageFixture.longRoot))
+                            if (sessionHistory.containsKey("second")) {
+                                add(SessionSummary(SessionId("second"), 3L, GitWorktreesPageFixture.longRoot))
+                            }
+                        }.also { sessions -> result.updateAndGet { it.copy(cwds = sessions.map { session -> session.cwd }) } }
                     } catch (failure: Throwable) {
                         result.updateAndGet { it.copy(failure = failure) }
                         throw failure
                     }
                 }
+                override suspend fun history(id: SessionId): List<Message> = sessionHistory[id.value].orEmpty()
             }
         }
     }

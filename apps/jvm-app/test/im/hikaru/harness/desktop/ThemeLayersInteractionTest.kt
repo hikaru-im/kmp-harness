@@ -62,7 +62,7 @@ class ThemeLayersInteractionTest {
     fun toolCardsSupportKeyboardActivationAndKeepUnavailableToolsDisabled() = runSkikoComposeUiTest {
         var opened: NewTabTool? = null
         setContent {
-            HarnessTheme(HarnessThemeMode.Light) { NewTabPage(onOpenTool = { opened = it }) }
+            HarnessTheme(HarnessThemeMode.Light) { NewTabPage(changesAvailable = true, onOpenTool = { opened = it }) }
         }
         val action = onNode(hasClickAction() and hasAnyAncestor(hasTestTag("new-tab-tool-changes")), useUnmergedTree = true)
         action.performSemanticsAction(SemanticsActions.RequestFocus) { it() }

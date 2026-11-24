@@ -71,7 +71,9 @@ public fun pageShellSpec(page: PageId): PageShellSpec =
 
         // 新标签页 keeps the Workspace navigator (the live title strip draws its 隐藏侧边栏 toggle while
         // the tab is on this page), and it brings its own 768 column — see [PageShellSpec].
-        PageId.NewTab -> PageShellSpec(
+        PageId.NewTab,
+        PageId.Changes,
+        -> PageShellSpec(
             NavigatorKind.Workspace,
             resizable = true,
             ownContentColumn = true,

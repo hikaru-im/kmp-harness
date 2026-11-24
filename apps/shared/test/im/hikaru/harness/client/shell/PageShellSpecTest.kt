@@ -13,12 +13,21 @@ import kotlin.test.assertTrue
  */
 class PageShellSpecTest {
     @Test
+    fun workspaceChangesOwnsItsContentAndNeverDocksTheConversationComposer() {
+        val spec = pageShellSpec(PageId.Changes)
+        assertTrue(spec.ownContentColumn)
+        assertFalse(spec.docksComposer)
+        assertEquals(ShellDestination.Conversation, PageId.Changes.toShellDestination())
+    }
+
+    @Test
     fun eachPageOwnsTheNavigatorTheShellMounts() {
         val workspacePages: List<PageId> =
             listOf(
                 PageId.Home,
                 PageId.Thread("thread-1"),
                 PageId.NewTab,
+                PageId.Changes,
             )
         workspacePages.forEach { page ->
             assertEquals(NavigatorKind.Workspace, pageShellSpec(page).navigator, "Workspace navigator for " + page)
@@ -161,6 +170,7 @@ class PageShellSpecTest {
                 PageId.Home,
                 PageId.Thread("thread-1"),
                 PageId.NewTab,
+                PageId.Changes,
                 PageId.Settings(),
                 PageId.Plugins,
                 PageId.PluginDetail("desktop-client"),
