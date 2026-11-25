@@ -1,5 +1,6 @@
 package im.hikaru.harness.client.git
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -18,7 +19,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -244,6 +252,7 @@ internal fun GitPatch(
     loadFullFiles: Boolean = false,
     onToggleLoadFullFiles: (Boolean) -> Unit = {},
     onRefresh: () -> Unit = {},
+    onSelectPath: (String) -> Unit = {},
     refreshDisabled: Boolean = false,
     copyGitApplyCommandDisabled: Boolean = false,
     contextExpansionAllowed: Boolean = true,
@@ -253,6 +262,9 @@ internal fun GitPatch(
     hunkAction: GitStageAction? = null,
     onHunkAction: (GitDiffFile, Int, String, GitStageAction) -> Unit = { _, _, _, _ -> },
     wrapState: MutableState<Boolean> = remember { mutableStateOf(false) },
+    workspace: Boolean = false,
+    workspaceHeader: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    workspaceSidebar: (@Composable () -> Unit)? = null,
 ) {
     val document = remember(patch) { parseGitDiff(patch) }
     val clipboard = LocalClipboardManager.current
@@ -264,7 +276,8 @@ internal fun GitPatch(
     // exact same children to the caller's layout scope as before the copy action existed. Wrapping the
     // diff in an extra Column would re-parent its hint/toolbar/viewport and change their spacing.
     GitDiffView(document, wrapState.value, { wrapState.value = it }, previewFiles, onRequestPreviews,
-        hideWhitespace, onToggleHideWhitespace, loadFullFiles, onToggleLoadFullFiles, onRefresh, refreshDisabled,
+        hideWhitespace, onToggleHideWhitespace, loadFullFiles, onToggleLoadFullFiles, onRefresh,
+        refreshDisabled = refreshDisabled, onSelectPath = onSelectPath,
         onCopyGitApplyCommand = {
             if (command == null) copyFeedback = "未能生成 git apply 命令"
             else {
@@ -278,7 +291,48 @@ internal fun GitPatch(
         initialRevealPath = revealPath,
         onInitialRevealConsumed = onRevealConsumed,
         hunkAction = hunkAction,
-        onHunkAction = onHunkAction)
+        onHunkAction = onHunkAction, workspace = workspace,
+        workspaceHeader = workspaceHeader, workspaceSidebar = workspaceSidebar)
+}
+
+internal enum class GitWorkspaceToolbarGlyph { FileSearch, DiffLayout }
+
+@Composable
+internal fun GitWorkspaceToolbarIcon(glyph: GitWorkspaceToolbarGlyph) {
+    val ink = HarnessTokens.Colors.Text.copy(alpha = 0.52f)
+    val added = HarnessTokens.Colors.DiffAdded.copy(alpha = 0.38f)
+    val removed = HarnessTokens.Colors.DiffRemoved.copy(alpha = 0.38f)
+    Canvas(Modifier.size(14.dp)) {
+        val unit = size.minDimension / 14f
+        val left = (size.width - 14f * unit) / 2f
+        val top = (size.height - 14f * unit) / 2f
+        withTransform({
+            translate(left, top)
+            scale(unit, unit, pivot = Offset.Zero)
+        }) {
+            val stroke = 1f
+            when (glyph) {
+                GitWorkspaceToolbarGlyph.FileSearch -> {
+                    val page = Path().apply {
+                        moveTo(3f, 1.5f); lineTo(8f, 1.5f); lineTo(11f, 4.5f); lineTo(11f, 7f)
+                        moveTo(8f, 1.7f); lineTo(8f, 4.7f); lineTo(11f, 4.7f)
+                        moveTo(3f, 1.5f); lineTo(3f, 12.3f); lineTo(7f, 12.3f)
+                    }
+                    drawPath(page, ink, style = Stroke(stroke, cap = StrokeCap.Round))
+                    drawCircle(ink, radius = 2.1f, center = Offset(9.6f, 9.3f), style = Stroke(stroke))
+                    drawLine(ink, Offset(11.2f, 10.9f), Offset(13f, 12.7f), stroke, cap = StrokeCap.Round)
+                }
+                GitWorkspaceToolbarGlyph.DiffLayout -> {
+                    val green = Path().apply { moveTo(3f, 3.5f); lineTo(10.3f, 3.5f); lineTo(3f, 10.1f); close() }
+                    val red = Path().apply { moveTo(11f, 4.7f); lineTo(11f, 10.5f); lineTo(4.7f, 10.5f); close() }
+                    drawPath(green, added)
+                    drawPath(red, removed)
+                    drawRoundRect(ink, topLeft = Offset(1.4f, 1.4f), size = Size(11.2f, 11.2f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.3f), style = Stroke(stroke))
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -298,6 +352,7 @@ internal fun GitDiffView(
     loadFullFiles: Boolean = false,
     onToggleLoadFullFiles: (Boolean) -> Unit = {},
     onRefresh: () -> Unit = {},
+    onSelectPath: (String) -> Unit = {},
     refreshDisabled: Boolean = false,
     onCopyGitApplyCommand: () -> Unit = {},
     copyGitApplyCommandDisabled: Boolean = false,
@@ -310,6 +365,9 @@ internal fun GitDiffView(
     onInitialRevealConsumed: () -> Unit = {},
     hunkAction: GitStageAction? = null,
     onHunkAction: (GitDiffFile, Int, String, GitStageAction) -> Unit = { _, _, _, _ -> },
+    workspace: Boolean = false,
+    workspaceHeader: (@Composable (@Composable () -> Unit) -> Unit)? = null,
+    workspaceSidebar: (@Composable () -> Unit)? = null,
 ) {
     var layout by remember { mutableStateOf(GitDiffLayout.Unified) }
     var richPreview by remember { mutableStateOf(false) }
@@ -374,6 +432,62 @@ internal fun GitDiffView(
     LaunchedEffect(document, previewPaths) { if (previewPaths.isNotEmpty()) onRequestPreviews(previewPaths) }
     // The diff surface is its toolbar and its patch; Codex prints no note about scrolling axes or
     // text selection above the patch.
+    if (workspace && workspaceHeader != null) {
+        workspaceHeader {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Harness retains a separate content-search entry outside the reference capsule.
+                HarnessIconButton("搜索差异", { searchOpen = !searchOpen },
+                    state = HarnessButtonState(selected = searchOpen), testTag = "git-diff-search-toggle",
+                    size = HarnessControlSize.Compact) {
+                    HarnessIcon(HarnessIconName.Search, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
+                }
+                Spacer(Modifier.width(8.dp))
+                Row(Modifier.height(34.dp).border(1.dp, HarnessTokens.Colors.BorderSubtle, RoundedCornerShape(17.dp))
+                    .padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    GitDiffOptionsMenu(
+                        compact = true,
+                        wrap = wrap,
+                        onWrapChange = onWrapChange,
+                        expanded = allExpanded,
+                        onToggleExpanded = { expandedHeaders = if (allExpanded) emptySet() else document.files.map { it.header }.toSet() },
+                        hideWhitespace = hideWhitespace,
+                        onToggleHideWhitespace = onToggleHideWhitespace,
+                        loadFullFiles = loadFullFiles,
+                        onToggleLoadFullFiles = onToggleLoadFullFiles,
+                        richPreview = richPreview,
+                        onToggleRichPreview = { richPreview = it },
+                        wordDiffs = wordDiffs,
+                        onToggleWordDiffs = { wordDiffs = it },
+                        hideImports = hideImports,
+                        onToggleHideImports = { hideImports = it },
+                        onRefresh = onRefresh,
+                        refreshDisabled = refreshDisabled,
+                        onCopyGitApplyCommand = onCopyGitApplyCommand,
+                        copyGitApplyCommandDisabled = copyGitApplyCommandDisabled,
+                    )
+                    GitChangesFileJumpDropdown(document, onSelectPath, mutedIcon = true)
+                    HarnessIconButton("刷新", onRefresh, testTag = "git-changes-refresh",
+                        state = HarnessButtonState(enabled = !refreshDisabled), size = HarnessControlSize.Compact) {
+                        HarnessIcon(HarnessIconName.Refresh, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    AutoWrapButton(wrap, onWrapChange, mutedIcon = true)
+                    Spacer(Modifier.width(4.dp))
+                    HarnessIconButton(if (allExpanded) "折叠全部差异" else "展开全部差异",
+                        { expandedHeaders = if (allExpanded) emptySet() else document.files.map { it.header }.toSet() },
+                        state = HarnessButtonState(), testTag = "git-diff-collapse-all", size = HarnessControlSize.Compact) {
+                        HarnessIcon(HarnessIconName.ChevronDown, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    HarnessIconButton("差异视图", { layout = if (layout == GitDiffLayout.Split) GitDiffLayout.Unified else GitDiffLayout.Split },
+                        state = HarnessButtonState(), testTag = "git-diff-layout-toggle", size = HarnessControlSize.Compact) {
+                        GitWorkspaceToolbarIcon(GitWorkspaceToolbarGlyph.DiffLayout)
+                    }
+                }
+            }
+        }
+    } else {
     Row(
         Modifier.fillMaxWidth().testTag("git-diff-toolbar"),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -410,6 +524,7 @@ internal fun GitDiffView(
             )
         }
     }
+    }
     if (searchOpen) {
         GitDiffSearchBar(
             query = searchQuery,
@@ -441,18 +556,24 @@ internal fun GitDiffView(
     val cardTops = remember(document) { mutableStateMapOf<String, Int>() }
     val headerHeights = remember(document) { mutableStateMapOf<String, Int>() }
     val matchCounts = remember(searchResult) { searchResult.matches.groupingBy { it.fileHeader }.eachCount() }
-    BoxWithConstraints(Modifier.fillMaxWidth().height(288.dp).testTag("git-diff-viewport")
+    Row((if (workspace) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(288.dp))
+        .testTag("git-changes-workspace-layout")) {
+    Box(Modifier.weight(1f).fillMaxHeight().testTag("git-changes-diff-lane")) {
+    BoxWithConstraints((if (workspace) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(288.dp))
+        .testTag("git-diff-viewport")
         .onGloballyPositioned { viewportTopInWindow = it.positionInWindow().y }
-        .border(1.dp, HarnessTokens.Colors.Border, RoundedCornerShape(8.dp))
-        .background(HarnessTokens.Colors.SurfaceElevated, RoundedCornerShape(8.dp))) {
+        .then(if (workspace) Modifier else Modifier.border(1.dp, HarnessTokens.Colors.Border, RoundedCornerShape(8.dp)))
+        .background(HarnessTokens.Colors.SurfaceElevated)) {
         val narrowPane = maxWidth < 520.dp
         Column(Modifier.fillMaxSize().testTag("git-diff-vertical").verticalScroll(verticalScroll)
-            .clipToBounds().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            .clipToBounds().padding(if (workspace) 0.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (workspace) 17.dp else 8.dp)) {
             document.files.forEachIndexed { index, file ->
                 key(file.path, file.originalPath, file.status, file.header) {
                     GitDiffFileCard(
                         file = file,
+                        workspace = workspace,
+                        firstWorkspaceFile = workspace && index == 0,
                         expanded = file.header in expandedHeaders,
                         onExpandedChange = { open -> setExpanded(file.header, open) },
                         layout = effectiveGitDiffLayout(layout, file, narrowPane),
@@ -494,6 +615,13 @@ internal fun GitDiffView(
             color = if (feedback == "未能生成 git apply 命令") HarnessTokens.Colors.Danger
             else HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall)
     }
+    }
+    if (workspace) workspaceSidebar?.let { sidebar ->
+        Box(Modifier.width(1.dp).fillMaxHeight().background(HarnessTokens.Colors.BorderSubtle))
+        sidebar()
+    }
+    }
+
 }
 
 /** One reveal request: which file and which original body line the viewport should land on. */
@@ -617,20 +745,23 @@ private fun GitDiffOptionsMenu(
     refreshDisabled: Boolean = false,
     onCopyGitApplyCommand: () -> Unit = {},
     copyGitApplyCommandDisabled: Boolean = false,
+    compact: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
-    val entries = listOf(
-        HarnessMenuEntry.Item(key = "wrap", text = "自动换行", selected = wrap),
-        HarnessMenuEntry.Item(key = "expand", text = if (expanded) "折叠全部差异" else "展开全部差异"),
-        HarnessMenuEntry.Item(key = "load-full-files", text = "加载完整文件", selected = loadFullFiles),
-        HarnessMenuEntry.Item(key = "rich-preview", text = "渲染预览", selected = richPreview),
-        HarnessMenuEntry.Item(key = "hide-whitespace", text = "隐藏空白字符", selected = hideWhitespace),
-        HarnessMenuEntry.Item(key = "word-diffs", text = "词级差异", selected = wordDiffs),
-        HarnessMenuEntry.Item(key = "hide-imports", text = "隐藏导入内容", selected = hideImports),
-        HarnessMenuEntry.Item(key = "refresh", text = "刷新", enabled = !refreshDisabled),
-        HarnessMenuEntry.Item(key = "copy-git-apply", text = "复制 git apply 命令",
-            enabled = !copyGitApplyCommandDisabled),
-    )
+    val entries = buildList {
+        if (!compact) {
+            add(HarnessMenuEntry.Item(key = "wrap", text = "自动换行", selected = wrap))
+            add(HarnessMenuEntry.Item(key = "expand", text = if (expanded) "折叠全部差异" else "展开全部差异"))
+        }
+        add(HarnessMenuEntry.Item(key = "load-full-files", text = "加载完整文件", selected = loadFullFiles, enabled = !compact))
+        add(HarnessMenuEntry.Item(key = "rich-preview", text = "渲染预览", selected = richPreview))
+        add(HarnessMenuEntry.Item(key = "word-diffs", text = "词级差异", selected = wordDiffs))
+        add(HarnessMenuEntry.Item(key = "hide-whitespace", text = "隐藏空白字符", selected = hideWhitespace, enabled = !compact))
+        add(HarnessMenuEntry.Item(key = "hide-imports", text = "隐藏导入内容", selected = hideImports))
+        if (!compact) add(HarnessMenuEntry.Item(key = "refresh", text = "刷新", enabled = !refreshDisabled))
+        add(HarnessMenuEntry.Item(key = "copy-git-apply", text = "复制 git apply 命令",
+            enabled = !copyGitApplyCommandDisabled))
+    }
     HarnessMenu(
         expanded = open,
         entries = entries,
@@ -648,13 +779,14 @@ private fun GitDiffOptionsMenu(
                 "copy-git-apply" -> onCopyGitApplyCommand()
             }
         },
-        anchor = { toggle -> HarnessButton(
-            text = "变更选项", onClick = toggle,
-            variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact,
-            testTag = "git-diff-options",
-        ) },
-        popupModifier = Modifier.testTag("git-diff-options-menu"),
-        popupWidth = 200.dp,
+        anchor = { toggle ->
+            if (compact) HarnessIconButton("变更选项", toggle, state = HarnessButtonState(), testTag = "git-diff-options", size = HarnessControlSize.Compact) {
+                HarnessIcon(HarnessIconName.More, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
+            } else HarnessButton(
+                text = "变更选项", onClick = toggle, testTag = "git-diff-options",
+                variant = HarnessButtonVariant.Secondary, size = HarnessControlSize.Compact,
+            )
+        },
     )
 }
 
@@ -699,6 +831,8 @@ private fun GitDiffFileCard(
     onRequestContextText: () -> Unit = {},
     hunkAction: GitStageAction? = null,
     onHunkAction: (GitDiffFile, Int, String, GitStageAction) -> Unit = { _, _, _, _ -> },
+    workspace: Boolean = false,
+    firstWorkspaceFile: Boolean = false,
 ) {
     // A header stays at the top of the viewport while its own body passes underneath it. The next
     // header pushes it out, which is the same behaviour LazyColumn's stickyHeader gives, without
@@ -723,9 +857,27 @@ private fun GitDiffFileCard(
             onHeaderPositioned(it.positionInParent().y.roundToInt())
             cardTopInWindow[0] = it.positionInWindow().y
         }
-        .border(1.dp, HarnessTokens.Colors.Border, RoundedCornerShape(8.dp))) {
+        .then(if (workspace) Modifier else Modifier.border(1.dp, HarnessTokens.Colors.Border, RoundedCornerShape(8.dp)))) {
         // The header's zIndex must apply to the card's own child, otherwise the body drawn after it
         // paints over the translated header and sticky text would overlap with body text.
+        if (workspace) {
+            Row(Modifier.fillMaxWidth().height(38.dp).testTag("git-diff-file")
+                .graphicsLayer { translationY = stickyOffset }
+                .zIndex(if (stickyOffset > 0f) 1f else 0f)
+                .background(HarnessTokens.Colors.SurfaceElevated)
+                .onSizeChanged { onHeaderSized(it.height) }
+                .clickable(role = Role.Button) { onExpandedChange(!expanded) }
+                .padding(horizontal = 19.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GitChangeFileGlyph(Modifier.size(14.dp), file.status == GitDiffFileStatus.Added)
+                HarnessText(file.path, Modifier.weight(1f).testTag("git-diff-file-title"),
+                    style = MaterialTheme.typography.bodyMedium)
+                HarnessText("+${file.addedLines}", color = HarnessTokens.Colors.DiffAdded,
+                    style = MaterialTheme.typography.bodySmall)
+                HarnessText("-${file.deletedLines}", color = HarnessTokens.Colors.DiffRemoved,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        } else {
         SelectionContainer(Modifier.zIndex(if (stickyOffset > 0f) 1f else 0f)) {
             Column(Modifier.fillMaxWidth().testTag("git-diff-file")
                 .graphicsLayer { translationY = stickyOffset }
@@ -745,6 +897,7 @@ private fun GitDiffFileCard(
                 HarnessText(detail, Modifier.testTag("git-diff-file-detail"),
                     style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted)
             }
+        }
         }
         val hasPreviewKind = preview != GitDiffPreviewKind.Diff
         if (expanded && (file.body.isNotEmpty() || hasPreviewKind)) {
@@ -807,7 +960,11 @@ private fun GitDiffFileCard(
                 val top = cardTopInWindow[0]
                 if (!top.isNaN()) onRevealLine(top)
             }
-            if (markdown != null) {
+            if (workspace && markdown == null && binary == null && layout != GitDiffLayout.Split) {
+                if (firstWorkspaceFile) Spacer(Modifier.height(3.dp))
+                GitWorkspaceDiffRows(expandedBody, wrap, wordDiffs, hideImports, highlight,
+                    renderedActiveLine, reveal?.nonce ?: 0, onRevealLine)
+            } else if (markdown != null) {
                 SelectionContainer { GitMarkdownPreview(file.path, markdown) }
             } else if (binary != null) {
                 GitBinaryPreview(preview, file.path, binary.bytes) {
@@ -1435,4 +1592,77 @@ private fun GitDiffSplitGutter(
         style = style,
         color = HarnessTokens.Colors.TextMuted,
     )
+}
+
+/** Continuous review lane: hunk metadata is not a visible file row. */
+@Composable
+private fun GitWorkspaceDiffRows(
+    body: String,
+    wrap: Boolean,
+    wordDiffs: Boolean,
+    hideImports: Boolean,
+    highlight: GitDiffTextHighlight?,
+    revealLine: Int?,
+    revealNonce: Int,
+    onRevealLine: (Float) -> Unit,
+) {
+    val lines = remember(body, hideImports) {
+        parseGitDiffLines(body).let { if (hideImports) gitDiffHiddenImportLines(it) else it }
+    }
+    val wordSpans = remember(lines, wordDiffs) { if (wordDiffs) gitUnifiedWordDiff(lines) else emptyMap() }
+    val positions = remember(body) { mutableStateMapOf<Int, Float>() }
+    LaunchedEffect(revealNonce, revealLine) {
+        val line = revealLine ?: return@LaunchedEffect
+        var frames = 0
+        while (positions[line] == null && frames++ < 10) withFrameNanos { }
+        positions[line]?.let(onRevealLine)
+    }
+    val style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace,
+        fontSize = androidx.compose.ui.unit.TextUnit(12f, androidx.compose.ui.unit.TextUnitType.Sp),
+        lineHeight = androidx.compose.ui.unit.TextUnit(22f, androidx.compose.ui.unit.TextUnitType.Sp))
+    Box(Modifier.fillMaxWidth().then(if (wrap) Modifier.testTag("git-diff-wrap") else Modifier)) {
+    Column(Modifier.fillMaxWidth().then(if (wrap) Modifier else Modifier.testTag("git-diff-file-patch"))) {
+        lines.forEachIndexed { index, line ->
+            if (line.kind == GitDiffLineKind.HunkHeader || line.kind == GitDiffLineKind.Meta) return@forEachIndexed
+            val added = line.kind == GitDiffLineKind.Added
+            val removed = line.kind == GitDiffLineKind.Removed
+            val bodyBackground = when {
+                added -> Color(0xFFE7F4E7)
+                removed -> HarnessTokens.Colors.DiffRemovedBackground
+                else -> HarnessTokens.Colors.SurfaceElevated
+            }
+            val rowBackground = if (added) Color(0xFFEDF7ED) else bodyBackground
+            Row(Modifier.fillMaxWidth().heightIn(min = 22.dp).background(rowBackground)
+                .drawBehind {
+                    if (added) drawRect(bodyBackground, Offset(52.55.dp.toPx(), 0f),
+                        Size(size.width - 52.55.dp.toPx(), size.height))
+                }
+                .onGloballyPositioned { positions[index] = it.positionInWindow().y },
+                verticalAlignment = Alignment.Top) {
+                Box(Modifier.width(4.dp).height(22.dp).background(when {
+                    added -> HarnessTokens.Colors.DiffAdded
+                    removed -> HarnessTokens.Colors.DiffRemoved
+                    else -> Color.Transparent
+                }))
+                HarnessText(gitDiffGutterNumber(line)?.toString().orEmpty(),
+                    Modifier.width(48.55.dp).padding(start = 19.dp).graphicsLayer { translationY = 3.dp.toPx() }
+                        .testTag("git-diff-gutter"),
+                    color = if (added) HarnessTokens.Colors.DiffAdded else HarnessTokens.Colors.TextMuted,
+                    style = style)
+                SelectionContainer(Modifier.weight(1f).background(bodyBackground)) {
+                    val marked = gitDiffUnifiedLineAnnotatedString(line, bodyBackground, bodyBackground, bodyBackground,
+                        HarnessTokens.Colors.TextMuted, wordSpans[index],
+                        HarnessTokens.Colors.DiffAdded.copy(alpha = WORD_DIFF_EMPHASIS_ALPHA),
+                        HarnessTokens.Colors.DiffRemoved.copy(alpha = WORD_DIFF_EMPHASIS_ALPHA))
+                    val text = marked.subSequence(gitDiffLineMarker(line).length, marked.length)
+                        .withGitDiffSearchHighlight(highlight, index)
+                    Text(text, Modifier.fillMaxWidth().padding(start = 7.dp)
+                        .graphicsLayer { translationY = 3.dp.toPx() }
+                        .then(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState())),
+                        style = style, color = HarnessTokens.Colors.Text)
+                }
+            }
+        }
+    }
+}
 }

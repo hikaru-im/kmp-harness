@@ -259,6 +259,231 @@ class GitSettingsRouteInteractionTest {
             onNodeWithTag("git-changes-panel").assertDoesNotExist()
             onNodeWithTag("new-tab-tool-changes").assertIsDisplayed()
             assertEquals(PageId.Thread("source"), tabs.conversationPage)
+
+            // Exercise real renderer options on a second synthetic document after the baseline capture.
+            f.reads.changes = listOf(GitChange("README.md", indexStatus = ' ', worktreeStatus = 'M'))
+            f.reads.patch = """
+                diff --git a/README.md b/README.md
+                index 1111111..2222222 100644
+                --- a/README.md
+                +++ b/README.md
+                @@ -1 +1,3 @@
+                -oldValue
+                +newValue
+                +import sample.package
+            """.trimIndent()
+            f.reads.previewFiles = mapOf("README.md" to "# Preview heading\n\nPreview body")
+            onNodeWithTag("git-changes-refresh").performClick()
+            waitUntil { onAllNodesWithTag("git-changes-file-README.md").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:rich-preview").performClick()
+            waitUntil { onAllNodesWithTag("git-diff-rich-preview-README.md").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("Preview heading").assertExists()
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:rich-preview").performClick()
+            waitUntil { onAllNodesWithText("newValue", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            val styledWord = onNodeWithText("newValue", useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].single().spanStyles
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:word-diffs").performClick()
+            val plainWord = onNodeWithText("newValue", useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].single().spanStyles
+            assertNotEquals(styledWord, plainWord, "word-diff setting must change the rendered text spans")
+            onNodeWithText("import sample.package", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:hide-imports").performClick()
+            onNodeWithText("import sample.package", substring = true, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun workspaceChangesKeepsControlsWhenTheReadyPatchHasNoFiles() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(GitChange("README.txt", indexStatus = ' ', worktreeStatus = 'M'))
+        f.reads.patch = ""
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(1800f, 1000f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    themeMode = HarnessThemeMode.Light)
+            }
+            waitUntil { onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithTag("git-changes-source").assertIsDisplayed()
+            onNodeWithTag("git-changes-refresh").assertIsDisplayed()
+            onNodeWithTag("git-diff-search-toggle").assertIsDisplayed()
+            onNodeWithTag("git-changes-file-visibility").assertIsDisplayed()
+            onNodeWithTag("git-diff-search-toggle").performClick()
+            onNodeWithTag("git-diff-search").assertIsDisplayed()
+            onNodeWithTag("git-diff-search-close").performClick()
+            onNodeWithTag("git-diff-search").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-visibility").performClick()
+            onNodeWithTag("git-changes-files").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-visibility").performClick()
+            onNodeWithTag("git-changes-file-README.txt").assertIsDisplayed()
+        }
+    }
+
+    /** The fresh uncommitted baseline is a workspace tab, not a branch-empty thread-panel slot. */
+    @Test
+    fun populatedWorkspaceChangesUsesContinuousDiffAndRightFileLane() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(
+            GitChange("README.txt", indexStatus = ' ', worktreeStatus = 'M'),
+            GitChange("untracked.txt", indexStatus = '?', worktreeStatus = '?'),
+        )
+        f.reads.patch = """
+            diff --git a/README.txt b/README.txt
+            index 1111111..2222222 100644
+            --- a/README.txt
+            +++ b/README.txt
+            @@ -1 +1,2 @@
+             Synthetic baseline
+            +Synthetic changed line
+            diff --git a/untracked.txt b/untracked.txt
+            new file mode 100644
+            --- /dev/null
+            +++ b/untracked.txt
+            @@ -0,0 +1 @@
+            +Synthetic untracked fixture file
+        """.trimIndent()
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(2200f, 1321f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    themeMode = HarnessThemeMode.Light)
+            }
+            waitUntil { onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() }
+            val region = onNodeWithTag("harness-tab-main-region").fetchSemanticsNode().boundsInRoot
+            val initialPane = onNodeWithTag("harness-split-right").fetchSemanticsNode().boundsInRoot
+            runOnIdle { tabs.resizeSplit(tabs.splitFraction + (initialPane.width - 903f) / (region.width - 16f)) }
+            settleGitLayout()
+            onNodeWithTag("harness-tab-changes").assertIsSelected()
+            val bounds = onNodeWithTag("harness-split-right").fetchSemanticsNode().boundsInRoot
+            val header = onNodeWithTag("git-changes-header").fetchSemanticsNode().boundsInRoot
+            val lane = onNodeWithTag("git-changes-files").fetchSemanticsNode().boundsInRoot
+            val viewport = onNodeWithTag("git-diff-viewport").fetchSemanticsNode().boundsInRoot
+            assertEquals(903f, bounds.width, 1f)
+            assertEquals(48f, header.height, 1f)
+            assertEquals(249f, lane.width, 1f)
+            assertEquals(viewport.right + 1f, lane.left, 1f)
+            assertEquals(bounds.bottom, viewport.bottom, 1f)
+            onNodeWithText("未提交").assertExists()
+            onNodeWithText("Synthetic baseline", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithText("Synthetic changed line", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithText("Synthetic untracked fixture file", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithTag("git-diff-toolbar").assertDoesNotExist()
+            System.getenv("HARNESS_CHANGES_POPULATED_PNG")?.let { path ->
+                val output = File(path)
+                check(!output.exists()) { "Choose a fresh workspace Changes capture path" }
+                output.parentFile?.mkdirs()
+                Image.makeFromBitmap(onNodeWithTag("harness-split-right").captureToImage().asSkiaBitmap()).use { image ->
+                    output.writeBytes(requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes)
+                }
+            }
+            onNodeWithTag("git-changes-source").assertExists()
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:load-full-files").assertExists().assertIsNotEnabled()
+            onNodeWithTag("menu:rich-preview").assertExists().assertIsEnabled()
+            onNodeWithTag("menu:word-diffs").assertExists().assertIsSelected()
+            onNodeWithTag("menu:hide-whitespace").assertExists().assertIsNotEnabled()
+            onNodeWithTag("menu:hide-imports").assertExists().assertIsEnabled()
+            onNodeWithTag("menu:copy-git-apply").performClick()
+            onNodeWithText("已将 git apply 命令复制到剪贴板").assertExists()
+            onNodeWithTag("git-changes-file-jump").performClick()
+            onNodeWithTag("git-changes-jump-untracked.txt").performClick()
+            onNodeWithTag("git-changes-file-untracked.txt").assertIsSelected()
+            onNodeWithTag("git-changes-file-untracked.txt").performClick().assertIsSelected()
+            settleGitLayout()
+            onNodeWithTag("git-changes-file-untracked.txt").assertIsSelected()
+            onNodeWithTag("git-changes-file-README.txt").assertIsNotSelected()
+            onNodeWithTag("git-diff-search-toggle").performClick()
+            onNodeWithTag("git-diff-search").assertExists()
+            onNodeWithTag("git-diff-search-close").performClick()
+            onNodeWithTag("git-diff-search").assertDoesNotExist()
+            onNodeWithTag("git-diff-search-toggle").performClick()
+            onNodeWithTag("git-diff-search").assertExists()
+            onNodeWithTag("git-diff-search-toggle").performClick()
+            onNodeWithTag("git-changes-file-filter").performTextInput("untracked")
+            onNodeWithTag("git-changes-file-README.txt").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-untracked.txt").assertExists()
+            // File-tree filtering must not remove files or replace the patch document.
+            onNodeWithText("Synthetic changed line", substring = true, useUnmergedTree = true).assertExists()
+            onNodeWithTag("git-changes-file-filter").performTextClearance()
+            onNodeWithTag("git-changes-file-README.txt").assertExists()
+            onNodeWithTag("git-changes-file-visibility").performClick()
+            onNodeWithTag("git-changes-files").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-visibility").performClick()
+            onNodeWithTag("git-changes-files").assertExists()
+            onNodeWithTag("git-diff-collapse-all").performClick()
+            onAllNodesWithTag("git-diff-file-patch").assertCountEquals(0)
+            onNodeWithTag("git-changes-file-untracked.txt").performClick().assertIsSelected()
+            onAllNodesWithTag("git-diff-file-patch").assertCountEquals(1)
+            onAllNodesWithTag("git-diff-file").get(1).performClick()
+            onAllNodesWithTag("git-diff-file-patch").assertCountEquals(0)
+            onNodeWithTag("git-changes-file-untracked.txt").performClick().assertIsSelected()
+            onAllNodesWithTag("git-diff-file-patch").assertCountEquals(1)
+            onNodeWithTag("git-changes-file-untracked.txt").performClick().assertIsSelected()
+            settleGitLayout()
+            onNodeWithTag("git-changes-file-untracked.txt").assertIsSelected()
+            onAllNodesWithTag("git-diff-file-patch").assertCountEquals(1)
+            assertEquals(PageId.Thread("source"), tabs.conversationPage)
+        }
+    }
+
+    @Test
+    fun workspaceChangesToolbarWorksInNarrowDarkPaneAtDoubleDensity() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(GitChange("README.txt", indexStatus = ' ', worktreeStatus = 'M'))
+        f.reads.patch = """
+            diff --git a/README.txt b/README.txt
+            --- a/README.txt
+            +++ b/README.txt
+            @@ -1 +1 @@
+            -Synthetic baseline
+            +Synthetic changed line
+        """.trimIndent()
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(3200f, 1600f), density = Density(2f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    themeMode = HarnessThemeMode.Dark)
+            }
+            waitUntil { onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() }
+            val region = onNodeWithTag("harness-tab-main-region").fetchSemanticsNode().boundsInRoot
+            val pane = onNodeWithTag("harness-split-right")
+            val initialWidth = pane.fetchSemanticsNode().boundsInRoot.width
+            runOnIdle { tabs.resizeSplit(tabs.splitFraction + (initialWidth - 800f) / (region.width - 32f)) }
+            settleGitLayout()
+            val header = onNodeWithTag("git-changes-header").fetchSemanticsNode().boundsInRoot
+            assertEquals(800f, header.width, 2f)
+            assertEquals(96f, header.height, 1f)
+            var previousRight = header.left
+            for ((tag, width) in listOf("git-changes-source" to null, "git-diff-search-toggle" to 56f,
+                "git-diff-options" to 56f, "git-changes-file-jump" to 56f, "git-changes-refresh" to 56f,
+                "git-changes-auto-wrap" to 56f, "git-diff-collapse-all" to 56f, "git-diff-layout-toggle" to null,
+                "git-changes-file-visibility" to null)) {
+                val button = onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                if (width != null) assertEquals(width, button.width, 1f, "$tag clipped")
+                assertTrue(button.left >= previousRight && button.right <= header.right, "$tag out of order or clipped")
+                previousRight = button.right
+            }
+            System.getenv("HARNESS_CHANGES_DARK_NARROW_PNG")?.let { path ->
+                val output = File(path)
+                check(!output.exists()) { "Choose a fresh narrow workspace Changes capture path" }
+                Image.makeFromBitmap(pane.captureToImage().asSkiaBitmap()).use { image ->
+                    output.writeBytes(requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes)
+                }
+            }
+            val layout = onNodeWithTag("git-diff-layout-toggle")
+            onNodeWithTag("git-diff-split").assertDoesNotExist()
+            clickGitNode(layout)
+            onNodeWithTag("git-diff-split").assertIsDisplayed()
+            clickGitNode(layout)
+            onNodeWithTag("git-diff-split").assertDoesNotExist()
+            onNodeWithText("Synthetic changed line", substring = true, useUnmergedTree = true).assertExists()
         }
     }
 
@@ -295,10 +520,10 @@ class GitSettingsRouteInteractionTest {
                 HarnessApp(connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend)
             }
             waitUntil { onAllNodesWithTag("git-changes-file-src/first.kt").fetchSemanticsNodes().isNotEmpty() }
-            clickGitNode(onNodeWithTag("git-changes-options"))
+            clickGitNode(onNodeWithTag("git-diff-options"))
             val refresh = requireNotNull(onNodeWithTag("git-changes-refresh").fetchSemanticsNode()
                 .config[SemanticsActions.OnClick].action)
-            clickGitNode(onNodeWithTag("git-changes-options"))
+            clickGitNode(onNodeWithTag("git-diff-options"))
             val gate = CompletableDeferred<Unit>()
             runOnIdle {
                 f.reads.discoveryGate = gate
