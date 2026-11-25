@@ -299,7 +299,8 @@ internal enum class GitWorkspaceToolbarGlyph { FileSearch, DiffLayout }
 
 @Composable
 internal fun GitWorkspaceToolbarIcon(glyph: GitWorkspaceToolbarGlyph) {
-    val ink = HarnessTokens.Colors.Text.copy(alpha = 0.52f)
+    // The reference toolbar's neutral icon ink is #7F8184 on white (49.4% black).
+    val ink = HarnessTokens.Colors.Text.copy(alpha = 0.494118f)
     val added = HarnessTokens.Colors.DiffAdded.copy(alpha = 0.38f)
     val removed = HarnessTokens.Colors.DiffRemoved.copy(alpha = 0.38f)
     Canvas(Modifier.size(14.dp)) {
@@ -312,7 +313,10 @@ internal fun GitWorkspaceToolbarIcon(glyph: GitWorkspaceToolbarGlyph) {
         }) {
             val stroke = 1f
             when (glyph) {
-                GitWorkspaceToolbarGlyph.FileSearch -> {
+                GitWorkspaceToolbarGlyph.FileSearch -> withTransform({
+                    translate(-1f, 0f)
+                    scale(1.08f, 1f, pivot = Offset(7f, 7f))
+                }) {
                     val page = Path().apply {
                         moveTo(3f, 1.5f); lineTo(8f, 1.5f); lineTo(11f, 4.5f); lineTo(11f, 7f)
                         moveTo(8f, 1.7f); lineTo(8f, 4.7f); lineTo(11f, 4.7f)
@@ -322,13 +326,13 @@ internal fun GitWorkspaceToolbarIcon(glyph: GitWorkspaceToolbarGlyph) {
                     drawCircle(ink, radius = 2.1f, center = Offset(9.6f, 9.3f), style = Stroke(stroke))
                     drawLine(ink, Offset(11.2f, 10.9f), Offset(13f, 12.7f), stroke, cap = StrokeCap.Round)
                 }
-                GitWorkspaceToolbarGlyph.DiffLayout -> {
-                    val green = Path().apply { moveTo(3f, 3.5f); lineTo(10.3f, 3.5f); lineTo(3f, 10.1f); close() }
-                    val red = Path().apply { moveTo(11f, 4.7f); lineTo(11f, 10.5f); lineTo(4.7f, 10.5f); close() }
+                GitWorkspaceToolbarGlyph.DiffLayout -> withTransform({ scale(1f, 0.86f, pivot = Offset(7f, 7f)) }) {
+                    val green = Path().apply { moveTo(1.7f, 2.2f); lineTo(11.8f, 2.2f); lineTo(1.7f, 11.2f); close() }
+                    val red = Path().apply { moveTo(12.3f, 2.8f); lineTo(12.3f, 11.8f); lineTo(2.2f, 11.8f); close() }
                     drawPath(green, added)
                     drawPath(red, removed)
-                    drawRoundRect(ink, topLeft = Offset(1.4f, 1.4f), size = Size(11.2f, 11.2f),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.3f), style = Stroke(stroke))
+                    drawRoundRect(ink, topLeft = Offset(0.6f, 0.8f), size = Size(12.8f, 12.4f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.1f), style = Stroke(stroke))
                 }
             }
         }
@@ -442,7 +446,9 @@ internal fun GitDiffView(
                     HarnessIcon(HarnessIconName.Search, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
                 }
                 Spacer(Modifier.width(8.dp))
-                Row(Modifier.height(34.dp).border(1.dp, HarnessTokens.Colors.BorderSubtle, RoundedCornerShape(17.dp))
+                Row(Modifier.height(34.dp).offset(x = (-4).dp, y = 2.dp)
+                    .testTag("git-changes-toolbar-capsule")
+                    .border(1.dp, HarnessTokens.Colors.BorderSubtle, RoundedCornerShape(17.dp))
                     .padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     GitDiffOptionsMenu(
@@ -469,17 +475,17 @@ internal fun GitDiffView(
                     GitChangesFileJumpDropdown(document, onSelectPath, mutedIcon = true)
                     HarnessIconButton("刷新", onRefresh, testTag = "git-changes-refresh",
                         state = HarnessButtonState(enabled = !refreshDisabled), size = HarnessControlSize.Compact) {
-                        HarnessIcon(HarnessIconName.Refresh, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
+                        HarnessIcon(HarnessIconName.Refresh, Modifier.size(16.dp), tint = HarnessTokens.Colors.TextMuted)
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(2.dp))
                     AutoWrapButton(wrap, onWrapChange, mutedIcon = true)
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(2.dp))
                     HarnessIconButton(if (allExpanded) "折叠全部差异" else "展开全部差异",
                         { expandedHeaders = if (allExpanded) emptySet() else document.files.map { it.header }.toSet() },
                         state = HarnessButtonState(), testTag = "git-diff-collapse-all", size = HarnessControlSize.Compact) {
                         HarnessIcon(HarnessIconName.ChevronDown, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
                     }
-                    Spacer(Modifier.width(4.dp))
+                    Spacer(Modifier.width(2.dp))
                     HarnessIconButton("差异视图", { layout = if (layout == GitDiffLayout.Split) GitDiffLayout.Unified else GitDiffLayout.Split },
                         state = HarnessButtonState(), testTag = "git-diff-layout-toggle", size = HarnessControlSize.Compact) {
                         GitWorkspaceToolbarIcon(GitWorkspaceToolbarGlyph.DiffLayout)
@@ -781,7 +787,7 @@ private fun GitDiffOptionsMenu(
         },
         anchor = { toggle ->
             if (compact) HarnessIconButton("变更选项", toggle, state = HarnessButtonState(), testTag = "git-diff-options", size = HarnessControlSize.Compact) {
-                HarnessIcon(HarnessIconName.More, Modifier.size(14.dp), tint = HarnessTokens.Colors.TextMuted)
+                HarnessIcon(HarnessIconName.More, Modifier.size(18.dp).graphicsLayer(scaleX = 1.15f), tint = HarnessTokens.Colors.TextMuted)
             } else HarnessButton(
                 text = "变更选项", onClick = toggle, testTag = "git-diff-options",
                 variant = HarnessButtonVariant.Secondary, size = HarnessControlSize.Compact,

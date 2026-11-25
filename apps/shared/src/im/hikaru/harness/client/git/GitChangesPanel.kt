@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -240,9 +241,11 @@ private fun GitChangesHeader(
             ReviewSourceDropdown(state.changeFilter.diffSource, onSelectSource, showChevron = true)
             document?.let {
                 Spacer(Modifier.width(2.dp))
-                HarnessText("+${it.files.sumOf { file -> file.addedLines }}", color = HarnessTokens.Colors.DiffAdded,
-                    style = MaterialTheme.typography.bodySmall)
-                HarnessText("-${it.files.sumOf { file -> file.deletedLines }}", Modifier.padding(end = 8.dp),
+                HarnessText("+${it.files.sumOf { file -> file.addedLines }}", Modifier.offset(y = 1.dp),
+                    color = HarnessTokens.Colors.DiffAdded, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.width(4.dp))
+                HarnessText("-${it.files.sumOf { file -> file.deletedLines }}",
+                    Modifier.offset(y = 1.dp).padding(end = 10.dp),
                     color = HarnessTokens.Colors.DiffRemoved, style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -304,12 +307,14 @@ internal fun AutoWrapButton(wrap: Boolean, onWrapChange: (Boolean) -> Unit, mute
                 .semantics { contentDescription = label },
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(16.dp)) { drawWrapGlyph(if (mutedIcon) palette.TextMuted else palette.Text) }
+            Canvas(Modifier.size(16.dp)) {
+                drawWrapGlyph(if (mutedIcon) palette.TextMuted else palette.Text, compact = mutedIcon)
+            }
         }
     }
 }
 
-private fun DrawScope.drawWrapGlyph(color: Color) {
+private fun DrawScope.drawWrapGlyph(color: Color, compact: Boolean = false) {
     val unit = size.width / 16f
     val path = Path().apply {
         moveTo(2 * unit, 3 * unit)
@@ -324,7 +329,10 @@ private fun DrawScope.drawWrapGlyph(color: Color) {
         moveTo(2 * unit, 12 * unit)
         lineTo(4 * unit, 12 * unit)
     }
-    drawPath(path, color, style = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    withTransform({ scale(if (compact) 0.78f else 1f, 1f, pivot = Offset(size.width / 2f, 0f)) }) {
+        drawPath(path, color, style = Stroke(width = (if (compact) 1.2f else 1.35f) * unit,
+            cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
 }
 
 /**
@@ -408,10 +416,10 @@ private fun ReviewSourceDropdown(
                     .clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = toggle)
                     .testTag("git-changes-source").padding(start = 12.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HarnessText(text, style = MaterialTheme.typography.bodySmall.copy(
+                    HarnessText(text, Modifier.offset(y = 1.dp), style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
                         lineHeight = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)))
-                    HarnessIcon(HarnessIconName.ChevronDown, Modifier.size(12.dp))
+                    HarnessIcon(HarnessIconName.ChevronDown, Modifier.offset(y = 1.dp).size(12.dp))
                 }
             } else HarnessButton(text, toggle, testTag = "git-changes-source",
                 variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact)

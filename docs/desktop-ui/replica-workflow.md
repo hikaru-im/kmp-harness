@@ -168,6 +168,33 @@ HARNESS_GIT_SETTINGS_REPLICA_DIAGNOSTIC_DIR="$PROBE_DIR/actual" \
 
 **工具栏修正版（toolbar8，已应用，未验收）**：工作区文件跳转与拆分布局图标采用同一 14 单位视口缩放几何和描边，拆分斜线留空透出主题底色；折叠保留原图标，刷新／换行／折叠之后的总间距为 6dp。独立复审无阻塞项，已将候选精确应用于工作树；两个生产文件和一个测试文件均与已测试 APFS 版本逐字节一致，三文件 `git diff` SHA-256 `7312e07be31e9924874bc986be2bd1d8d8a26953a1184330f338b2b23d86033a`，`git diff --check` 干净。`/tmp/kmp-changes-alignment-20261124/toolbar8-tests-final2.log`：10 个方法通过、0 失败（其中两个 opt-in 导出方法提前返回）；新增 400dp 深色 2× Skiko 路由用例验证工具栏可达并实际点击统一 → 拆分 → 统一。360dp 初探未找到文件栏按钮语义，不作可达结论。证据清单 `/tmp/kmp-changes-alignment-20261124/evidence/toolbar8-corrected-manifest.json`。与同一原版 903 × 1317 crop 比较，固定工具栏区域 `x=[640,903), y=[48,91)` 的 RGB MAE 从 9.289327 降至 8.209037；扩展区域 `x=[620,903)`、同一 y 范围从 8.632838 降至 7.897198。不遮罩、不缩放；全图 75,934 / 1,189,251 像素不相同，拆分图标局部仍有退步。这不是整体视觉、键盘焦点或有内容的原生窗口通过结论。
 
+**后续视觉微调（基于本地提交 `8f7bbc19`，未提交）**：仅改 `GitChangesPanel.kt`、`GitPageComponents.kt`；来源 chip 内部文字／chevron／计数下移 1dp、调整计数间距，不移动点击框；缩小并对齐已有 workspace 工具栏 glyph，compact wrap 仅用于 workspace，旧页面保留默认图形。未增加菜单项或操作、未移除独立差异内容搜索；折叠自绘方案未采用，保留 ChevronDown。当前两文件 diff SHA-256 `e0cfa6b1b0066dc3296b0f9454a4df33e44e756ce52b6de2c25f07ffa03a6a91`；生产文件 SHA-256 分别为 `828b55966c691bb593249dea4ddce6b10b6bd6fc6ecc3a10b160ddaceb208cfa`、`d05b4f542740f8c14e0d071f545af34e1705fc366680b08a342b9929b944add6`。测试文件未改。
+
+本次最终测试直接使用 checkout `/Volumes/Data/IdeaProjects/kmp-harness` 为 `--project-dir`，仅 `--build-dir=/tmp/kmp-changes-alignment-20261124/build` 位于 APFS；已核验原始调用，旧 `/tmp/kmp-changes-alignment-20261124/source` 镜像未参与本次测试，不能声称与它逐字节一致。日志 `toolbar-final-1795570366-tests.log` 记录 10 个方法通过、0 失败，其中 8 个实际行为场景、2 个 opt-in 导出方法提前返回；覆盖已有 workspace 路由与 400dp 深色 2× 控件可达、统一／拆分往返，但不是原生 OS 窗口或完整深色配色验收。浅色图 `workspace-strip-and-changes-final-1795570366.png` 为 903 × 1317，SHA-256 `dedc734da44e9fc3b600b22e903fe1e3ecc979dce4ff10f77e5e22bf0b9f53ad`；深色图 `toolbar-final-1795570366-dark-narrow-2x.png` 为 800 × 1592，SHA-256 `74893a0bc8aa373b0d4e54d8bf3c77b9ce675143b4de9557974f650406273758`，均在本机 evidence 目录。
+
+与 toolbar8 使用同一原版、同一固定 ROI，不遮罩、不缩放。下表同时列 RGB MAE 和不相同像素数，避免只选有利指标；两者均不是相似度或通过阈值。
+
+| 区域 | toolbar8 MAE → 本轮 MAE | 不相同像素数：前 → 后 |
+| --- | --- | --- |
+| 固定工具栏 `x=[640,903), y=[48,91)` | 8.209037 → 7.280367 | 5,715 → 5,721 |
+| 扩展工具栏 `x=[620,903)`，同 y | 7.897198 → 6.785575 | 5,753 → 5,725 |
+| 来源 chip | 13.999552 → 8.670831 | 2,571 → 2,453 |
+| 选项 | 4.018707 → 2.476616 | 91 → 141 |
+| 跳转 | 9.867347 → 7.125000 | 145 → 127 |
+| 刷新 | 9.106293 → 6.036139 | 112 → 95 |
+| 换行 | 12.643282 → 9.382653 | 130 → 128 |
+| 折叠 | 6.030612 → 6.273810（退步） | 78 → 81 |
+| 布局 | 14.657738 → 8.088010 | 324 → 281 |
+| 文件栏按钮 | 22.568034 → 22.568034（未改） | 1,023 → 1,023 |
+
+细分 ROI 坐标及原始结果见本机 `evidence/toolbar-final-1795570366-roi.json`；`evidence/compare-final-1795570366/comparison.json` 记录全图 MAE 1.419807 → 1.385119、75,934 → 75,788 / 1,189,251 像素不相同。大面积空白仍会稀释误差。总体分类保持 `diagnostic-not-visual-pass`；折叠和文件按钮残差、文件头操作缺失、hover／键盘 focus-visible、360dp 和 populated 原生窗口验收均未关闭。独立源码复审核对上述源码和 diff 哈希一致，并发现 workspace 胶囊的 `.border(...).offset(...)` 顺序使边框停在原位、内部控件及点击范围位移，首控件可能超出边框。该问题已进入最小修正与包含关系回归，修正前证据不能作为最终候选；本轮不提交、不推送。
+
+**胶囊边框修正（capsule-1795571359，已复审，未提交）**：将 workspace 胶囊 modifier 顺序改为 `height → offset → testTag → border → padding`，让边框与控件一起平移，不改变已测控件位置。400dp 深色 2× 用例新增六按钮 semantics bounds 四边均位于胶囊 bounds 内的严格断言，并保留统一 → 拆分 → 统一实际点击。独立只读复审确认原 finding 已修复、该增量未发现新具体缺陷；包含断言不等于圆角区域或指针分发验证。协调方复核当前源码 hash 与 reviewer 一致：`GitChangesPanel.kt` 仍为 `828b55966c691bb593249dea4ddce6b10b6bd6fc6ecc3a10b160ddaceb208cfa`，`GitPageComponents.kt` 为 `dbaab39926424d61a85585c0a0488747a59b611d6c0cd4e08aafd50978cbca44`，测试文件为 `97484f7fefc3424950cc4bb2f3d72e1b959f0fa8e5d1b963d6cd36611959c49c`；两生产文件 diff SHA-256 `8de273f9f3b6fddb998c9cacf5ce9758b9b46cda839da431853a6417b0717289`。
+
+最终日志 `/tmp/kmp-changes-alignment-20261124/toolbar-capsule-1795571359-tests.log`：10 方法成功、0 失败，8 个实际行为场景、2 个可选导出提前返回。实际 checkout 为 project-dir，APFS 临时 build-dir，非源码镜像测试。浅色 `evidence/workspace-strip-and-changes-capsule-1795571359.png`（903 × 1317）SHA-256 `7c9393a555ab72957e6f34f03dacc5c5867a85fef332303331740d8b24dcccc2`；深色 `evidence/toolbar-capsule-1795571359-dark-narrow-2x.png` SHA-256 `38ae49065490e1f8b14063d438813eec167bac7d77b3d49ee8662b4e049f9741`。图像均为 Skiko composition capture，不冒称原生窗口。
+
+同原版固定 ROI 的全部本轮结果见 `evidence/toolbar-capsule-1795571359-roi.json`：相对上一轮 final，工具栏 MAE 7.280367 → 6.433784（不相同像素 5,721 → 5,536），扩展区域 6.785575 → 5.998822（5,725 → 5,540），选项 2.476616 → 2.030187（141 → 95）；布局 8.088010 → 8.332058（281 → 284，边框移入，退步）。来源 8.670831、跳转 7.125000、刷新 6.036139、换行 9.382653、折叠 6.273810、文件按钮 22.568034 及这些区域的不相同像素数均不变。相对已提交 toolbar8，固定工具栏 MAE 8.209037 → 6.433784、像素数 5,715 → 5,536；折叠仍略退步、文件按钮仍未改善。`evidence/compare-capsule-1795571359/comparison.json` 记录全图 75,603 / 1,189,251 像素不相同、MAE 1.377068，无遮罩或缩放，分类仍为 `diagnostic-not-visual-pass`。保留本轮修正，但不关闭既有视觉、完整深色配色、hover／focus-visible、360dp 或 populated 原生窗口缺口；未提交、未推送。
+
 ## 采集、导出与离线验收
 
 1. **采集原版。** 在已启用 CDP 的 Codex 桌面端打开带有可用模型和推理滑杆的空白 composer，把菜单保持关闭。默认连接 `http://127.0.0.1:9222`，也可用 `CDP_URL`（仅本机）和 `CDP_TARGET` 指定页面。采集只打开菜单、移动指针并退出菜单。

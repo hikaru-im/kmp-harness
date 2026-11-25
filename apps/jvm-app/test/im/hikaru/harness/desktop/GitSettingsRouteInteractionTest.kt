@@ -470,6 +470,15 @@ class GitSettingsRouteInteractionTest {
                 assertTrue(button.left >= previousRight && button.right <= header.right, "$tag out of order or clipped")
                 previousRight = button.right
             }
+            val capsule = onNodeWithTag("git-changes-toolbar-capsule").assertIsDisplayed()
+                .fetchSemanticsNode().boundsInRoot
+            for (tag in listOf("git-diff-options", "git-changes-file-jump", "git-changes-refresh",
+                "git-changes-auto-wrap", "git-diff-collapse-all", "git-diff-layout-toggle")) {
+                val button = onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                assertTrue(button.left >= capsule.left && button.right <= capsule.right &&
+                    button.top >= capsule.top && button.bottom <= capsule.bottom,
+                    "$tag click bounds $button outside capsule $capsule")
+            }
             System.getenv("HARNESS_CHANGES_DARK_NARROW_PNG")?.let { path ->
                 val output = File(path)
                 check(!output.exists()) { "Choose a fresh narrow workspace Changes capture path" }
