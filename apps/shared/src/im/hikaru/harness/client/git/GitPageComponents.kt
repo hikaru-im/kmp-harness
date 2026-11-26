@@ -472,7 +472,7 @@ internal fun GitDiffView(
                         onCopyGitApplyCommand = onCopyGitApplyCommand,
                         copyGitApplyCommandDisabled = copyGitApplyCommandDisabled,
                     )
-                    GitChangesFileJumpDropdown(document, onSelectPath, mutedIcon = true)
+                    GitChangesFileJumpDropdown(document, onSelectPath, mutedIcon = true, compact = true)
                     HarnessIconButton("刷新", onRefresh, testTag = "git-changes-refresh",
                         state = HarnessButtonState(enabled = !refreshDisabled), size = HarnessControlSize.Compact) {
                         HarnessIcon(HarnessIconName.Refresh, Modifier.size(16.dp), tint = HarnessTokens.Colors.TextMuted)
@@ -772,6 +772,7 @@ private fun GitDiffOptionsMenu(
         expanded = open,
         entries = entries,
         onExpandedChange = { open = it },
+        itemHeight = if (compact) 28.5.dp else HarnessTokens.Control.Row,
         onSelect = { key ->
             when (key) {
                 "wrap" -> onWrapChange(!wrap)

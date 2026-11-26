@@ -208,6 +208,10 @@ public fun HarnessMenu(
     selectionScope: Any? = Unit,
     onContentMountChange: ((Boolean) -> Unit)? = null,
     onContentApplied: (() -> Unit)? = null,
+    itemHeight: Dp = HarnessTokens.Control.Row,
+    headerContent: (@Composable ColumnScope.() -> Unit)? = null,
+    emptyContent: (@Composable ColumnScope.() -> Unit)? = null,
+    isHeaderInputFocused: (() -> Boolean)? = null,
 ) {
     val snapshot = entries.toList()
     val model = remember(snapshot) { HarnessMenuModel(snapshot) }
@@ -263,27 +267,34 @@ public fun HarnessMenu(
         }
         if (onContentApplied != null) SideEffect { onContentApplied() }
         val focus = remember { FocusRequester() }
+        val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
         LaunchedEffect(model) {
             activeKey = model.selectable(activeKey)?.key ?: model.navigate(null, HarnessNavigation.First)
-            if (activeKey == null) focus.requestFocus()
+            if (activeKey == null && isHeaderInputFocused == null) focus.requestFocus()
         }
         Column(
             Modifier.widthIn(min = 180.dp.coerceAtMost(menuMaxWidth), max = menuMaxWidth)
                 .focusRequester(focus)
                 .onPreviewKeyEvent { event ->
+                    val editingHeader = isHeaderInputFocused?.invoke() == true
                     val direction = when (event.key) {
                         Key.DirectionDown -> HarnessNavigation.Next
                         Key.DirectionUp -> HarnessNavigation.Previous
-                        Key.MoveHome -> HarnessNavigation.First
-                        Key.MoveEnd -> HarnessNavigation.Last
+                        Key.MoveHome -> if (editingHeader) null else HarnessNavigation.First
+                        Key.MoveEnd -> if (editingHeader) null else HarnessNavigation.Last
                         else -> null
                     }
-                    val activate = event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar
+                    val activate = event.key == Key.Enter || event.key == Key.NumPadEnter ||
+                        (event.key == Key.Spacebar && !editingHeader)
                     val dismiss = event.key == Key.Escape || event.key == Key.Tab
                     if (direction == null && !activate && !dismiss) false
                     else {
                         if (event.type == KeyEventType.KeyDown) {
-                            if (direction != null) activeKey = model.navigate(activeKey, direction)
+                            if (direction != null) {
+                                activeKey = model.navigate(activeKey, direction)
+                                // A searchable menu focuses rows only on explicit navigation, not on filtering.
+                                if (isHeaderInputFocused != null) activeKey?.let { rowFocusRequesters[it]?.requestFocus() }
+                            }
                             if (activate) activeKey?.let { select(it, popupAlive) }
                             if (dismiss) onExpandedChange(false)
                         }
@@ -292,19 +303,30 @@ public fun HarnessMenu(
                 }
                 .focusable().padding(HarnessTokens.Spacing.One),
         ) {
+            headerContent?.invoke(this)
+            if (snapshot.isEmpty() && emptyContent != null) {
+                emptyContent(this)
+            }
             snapshot.forEach { entry ->
                 when (entry) {
                     HarnessMenuEntry.Separator -> HarnessMenuSeparator()
                     is HarnessMenuEntry.Item -> key(entry.key) {
                         val key = entry.key
                         val itemFocus = remember(key) { FocusRequester() }
-                        LaunchedEffect(activeKey, entry.interactive) {
-                            if (activeKey == key && entry.interactive) itemFocus.requestFocus()
+                        if (isHeaderInputFocused == null) {
+                            LaunchedEffect(activeKey, entry.interactive) {
+                                if (activeKey == key && entry.interactive) itemFocus.requestFocus()
+                            }
+                        } else if (entry.interactive) {
+                            DisposableEffect(key, itemFocus) {
+                                rowFocusRequesters[key] = itemFocus
+                                onDispose { rowFocusRequesters.remove(key) }
+                            }
                         }
                         HarnessActionSurface(
                             label = entry.text, onClick = { select(key, popupAlive) },
                             modifier = Modifier.fillMaxWidth()
-                                .then(if (wrapLabels) Modifier.heightIn(min = HarnessTokens.Control.Row) else Modifier.height(HarnessTokens.Control.Row))
+                                .then(if (wrapLabels) Modifier.heightIn(min = itemHeight) else Modifier.height(itemHeight))
                                 .focusRequester(itemFocus),
                             state = HarnessButtonState(entry.enabled, entry.selected, entry.state),
                             variant = HarnessButtonVariant.Ghost, tag = entry.testTag, highlighted = activeKey == key,

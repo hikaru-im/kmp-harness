@@ -383,15 +383,112 @@ class GitSettingsRouteInteractionTest {
                 }
             }
             onNodeWithTag("git-changes-source").assertExists()
+            fun captureMenu(pathVariable: String, tag: String, parent: Boolean = false, expectedWidth: Int? = null) {
+                val path = System.getenv(pathVariable) ?: return
+                val popupItem = onNodeWithTag(tag).assertExists().assertIsDisplayed()
+                val bitmap = (if (parent) popupItem.onParent() else popupItem).captureToImage()
+                expectedWidth?.let { assertEquals(it, bitmap.width) }
+                check(bitmap.width > 100 && bitmap.height > 50) {
+                    "Captured popup $tag is unexpectedly small: ${bitmap.width}x${bitmap.height}"
+                }
+                val output = File(path)
+                check(!output.exists()) { "Choose a fresh menu capture path for $pathVariable" }
+                output.parentFile?.mkdirs()
+                Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
+                    output.writeBytes(requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes)
+                }
+            }
+            if (System.getenv("HARNESS_CHANGES_MENU_SOURCE_PNG") != null) {
+                onNodeWithTag("git-changes-source").performClick()
+                onNodeWithTag("git-changes-source-workingtree").assertIsSelected()
+                assertEquals(28.5f, onNodeWithTag("git-changes-source-workingtree").fetchSemanticsNode().boundsInRoot.height, 0.5f)
+                captureMenu("HARNESS_CHANGES_MENU_SOURCE_PNG", "git-changes-source-menu", expectedWidth = 202)
+                onNodeWithTag("git-changes-source").performClick()
+            }
             onNodeWithTag("git-diff-options").performClick()
             onNodeWithTag("menu:load-full-files").assertExists().assertIsNotEnabled()
             onNodeWithTag("menu:rich-preview").assertExists().assertIsEnabled()
             onNodeWithTag("menu:word-diffs").assertExists().assertIsSelected()
             onNodeWithTag("menu:hide-whitespace").assertExists().assertIsNotEnabled()
             onNodeWithTag("menu:hide-imports").assertExists().assertIsEnabled()
+            assertEquals(28.5f, onNodeWithTag("menu:word-diffs").fetchSemanticsNode().boundsInRoot.height, 0.5f)
+            captureMenu("HARNESS_CHANGES_MENU_OPTIONS_PNG", "menu:rich-preview", parent = true)
             onNodeWithTag("menu:copy-git-apply").performClick()
             onNodeWithText("已将 git apply 命令复制到剪贴板").assertExists()
             onNodeWithTag("git-changes-file-jump").performClick()
+            onNodeWithTag("git-changes-jump-search").assertIsFocused()
+            assertEquals(28.5f, onNodeWithTag("git-changes-jump-README.txt").fetchSemanticsNode().boundsInRoot.height, 0.5f)
+            captureMenu("HARNESS_CHANGES_MENU_JUMP_PNG", "git-changes-file-jump-menu", expectedWidth = 360)
+            val jumpSearchBounds = onNodeWithTag("git-changes-jump-search").fetchSemanticsNode().boundsInRoot
+            assertEquals(316f, jumpSearchBounds.width, 1f)
+            assertEquals(19f, jumpSearchBounds.height, 1f)
+            onNodeWithTag("git-changes-jump-search").performTextInput("README")
+            onNodeWithTag("git-changes-jump-README.txt").assertExists()
+            onNodeWithTag("git-changes-jump-untracked.txt").assertDoesNotExist()
+            onNodeWithTag("git-changes-jump-search").performTextClearance()
+            onNodeWithTag("git-changes-jump-search").performTextInput("no-such-file")
+            onNodeWithTag("git-changes-jump-empty").assertExists()
+            onNodeWithTag("git-changes-jump-README.txt").assertDoesNotExist()
+            onNodeWithTag("git-changes-jump-search").performTextClearance()
+            onNodeWithTag("git-changes-jump-README.txt").assertExists()
+            onNodeWithTag("git-changes-jump-untracked.txt").assertExists()
+            onNodeWithTag("git-changes-jump-search").performKeyInput {
+                keyDown(Key.DirectionDown); keyUp(Key.DirectionDown)
+            }
+            onNodeWithTag("git-changes-jump-untracked.txt").assertIsFocused()
+            onNodeWithTag("git-changes-jump-untracked.txt").performKeyInput {
+                keyDown(Key.DirectionUp); keyUp(Key.DirectionUp)
+            }
+            onNodeWithTag("git-changes-jump-README.txt").assertIsFocused()
+            onNodeWithTag("git-changes-jump-search").performClick().assertIsFocused()
+            onNodeWithTag("git-changes-jump-search").performTextInput("untracked")
+            onNodeWithTag("git-changes-jump-search").assertIsFocused()
+            onNodeWithTag("git-changes-jump-untracked.txt").assertExists()
+            onNodeWithTag("git-changes-jump-README.txt").assertDoesNotExist()
+            onNodeWithTag("git-changes-jump-search").performKeyInput {
+                keyDown(Key.Spacebar); keyUp(Key.Spacebar)
+            }
+            onNodeWithTag("git-changes-file-jump-menu").assertExists()
+            onNodeWithTag("git-changes-jump-search").assertIsFocused()
+            onNodeWithTag("git-changes-jump-untracked.txt").assertExists()
+            onNodeWithTag("git-changes-jump-search").performTextInput(" ")
+            onNodeWithTag("git-changes-jump-search").assertTextEquals("untracked ")
+            onNodeWithTag("git-changes-jump-search").performTextClearance()
+            onNodeWithTag("git-changes-jump-search").performTextInput("untracked")
+            onNodeWithTag("git-changes-jump-search").performKeyInput {
+                keyDown(Key.MoveHome); keyUp(Key.MoveHome)
+            }
+            onNodeWithTag("git-changes-jump-search").performTextInput("prefix-")
+            onNodeWithTag("git-changes-jump-search").assertTextEquals("prefix-untracked")
+            onNodeWithTag("git-changes-jump-search").performKeyInput {
+                keyDown(Key.MoveEnd); keyUp(Key.MoveEnd)
+            }
+            onNodeWithTag("git-changes-jump-search").performTextInput("-suffix")
+            onNodeWithTag("git-changes-jump-search").assertTextEquals("prefix-untracked-suffix")
+            onNodeWithTag("git-changes-jump-search").performTextClearance()
+            onNodeWithTag("git-changes-jump-search").performTextInput("untracked")
+            onNodeWithTag("git-changes-jump-search").assertIsFocused()
+            onNodeWithTag("git-changes-jump-README.txt").assertDoesNotExist()
+            onNodeWithTag("git-changes-jump-search").performKeyInput {
+                keyDown(Key.DirectionDown); keyUp(Key.DirectionDown)
+            }
+            onNodeWithTag("git-changes-jump-untracked.txt").assertIsFocused()
+            onNodeWithTag("git-changes-jump-untracked.txt").performKeyInput {
+                keyDown(Key.Enter); keyUp(Key.Enter)
+            }
+            onNodeWithTag("git-changes-file-untracked.txt").assertIsSelected()
+            onNodeWithTag("git-changes-file-jump").performClick()
+            onNodeWithTag("git-changes-jump-search").assertIsFocused()
+            onNodeWithTag("git-changes-jump-README.txt").assertExists()
+            onNodeWithTag("git-changes-jump-untracked.txt").assertExists()
+            onNodeWithTag("git-changes-jump-search").performKeyInput {
+                keyDown(Key.Escape); keyUp(Key.Escape)
+            }
+            onNodeWithTag("git-changes-file-jump-menu").assertDoesNotExist()
+            onNodeWithTag("git-changes-file-jump").performClick()
+            onNodeWithTag("git-changes-jump-search").assertIsFocused()
+            onNodeWithTag("git-changes-jump-README.txt").assertExists()
+            onNodeWithTag("git-changes-jump-untracked.txt").assertExists()
             onNodeWithTag("git-changes-jump-untracked.txt").performClick()
             onNodeWithTag("git-changes-file-untracked.txt").assertIsSelected()
             onNodeWithTag("git-changes-file-untracked.txt").performClick().assertIsSelected()

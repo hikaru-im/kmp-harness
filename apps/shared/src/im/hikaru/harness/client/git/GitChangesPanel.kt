@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -398,6 +402,8 @@ private fun ReviewSourceDropdown(
         onExpandedChange = { expanded = it },
         onSelect = { key -> options.firstOrNull { it.name == key }?.let(onSelect) },
         popupModifier = Modifier.testTag("git-changes-source-menu"),
+        popupWidth = if (showChevron) 202.dp else null,
+        itemHeight = if (showChevron) 28.5.dp else HarnessTokens.Control.Row,
         anchor = { toggle ->
             val text = when (selected) {
                 GitDiffSource.WorkingTree -> "未提交"
@@ -432,22 +438,64 @@ internal fun GitChangesFileJumpDropdown(
     document: GitDiffDocument,
     onSelect: (String) -> Unit,
     mutedIcon: Boolean = false,
+    compact: Boolean = false,
 ) {
     var expanded by remember(document) { mutableStateOf(false) }
+    var query by remember(document) { mutableStateOf("") }
+    var searchFocused by remember(document) { mutableStateOf(false) }
     val files = document.files
+    val visibleFiles = if (compact && query.isNotBlank()) {
+        files.filter { it.path.contains(query.trim(), ignoreCase = true) }
+    } else files
     if (files.isEmpty()) return
     HarnessMenu(
         expanded = expanded,
-        entries = files.map { file ->
+        entries = visibleFiles.map { file ->
             HarnessMenuEntry.Item(
                 key = file.path,
                 text = file.path,
                 testTag = "git-changes-jump-" + file.path,
             )
         },
-        onExpandedChange = { expanded = it },
+        onExpandedChange = { next ->
+            if (next) query = ""
+            expanded = next
+        },
         onSelect = { key -> files.firstOrNull { it.path == key }?.let { onSelect(it.path) } },
         popupModifier = Modifier.testTag("git-changes-file-jump-menu"),
+        popupWidth = if (compact) 360.dp else null,
+        itemHeight = if (compact) 28.5.dp else HarnessTokens.Control.Row,
+        headerContent = if (compact) {
+            {
+                val searchFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(searchFocusRequester) { searchFocusRequester.requestFocus() }
+                Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.CenterStart) {
+                    HarnessIcon(HarnessIconName.Search, Modifier.padding(start = 12.dp).size(14.dp),
+                        tint = HarnessTokens.Colors.TextMuted)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.padding(start = 28.dp).width(316.dp).height(19.dp)
+                            .focusRequester(searchFocusRequester)
+                            .onFocusChanged { searchFocused = it.isFocused }
+                            .testTag("git-changes-jump-search"),
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = HarnessTokens.Colors.Text),
+                        decorationBox = { innerTextField ->
+                            Box {
+                                if (query.isEmpty()) HarnessText("跳转到文件", color = HarnessTokens.Colors.TextMuted)
+                                innerTextField()
+                            }
+                        },
+                    )
+                }
+            }
+        } else null,
+        emptyContent = if (compact) {
+            { HarnessText("没有匹配的文件", Modifier.fillMaxWidth().testTag("git-changes-jump-empty"),
+                color = HarnessTokens.Colors.TextMuted) }
+        } else null,
+        isHeaderInputFocused = if (compact) ({ searchFocused }) else null,
         anchor = { toggle -> HarnessIconButton("跳转文件", toggle,
             state = HarnessButtonState(), testTag = "git-changes-file-jump", size = HarnessControlSize.Compact) {
             if (mutedIcon) GitWorkspaceToolbarIcon(GitWorkspaceToolbarGlyph.FileSearch)
