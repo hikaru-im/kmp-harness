@@ -12,6 +12,9 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -321,6 +324,71 @@ class GitSettingsRouteInteractionTest {
             onNodeWithTag("git-changes-files").assertDoesNotExist()
             onNodeWithTag("git-changes-file-visibility").performClick()
             onNodeWithTag("git-changes-file-README.txt").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun workspaceFileActionsCopyPathsCollapseFilesAndDoNotExposeUnsafeActions() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(
+            GitChange("README.txt", indexStatus = ' ', worktreeStatus = 'M'),
+            GitChange("untracked.txt", indexStatus = '?', worktreeStatus = '?'),
+        )
+        f.reads.patch = """
+            diff --git a/README.txt b/README.txt
+            index 1111111..2222222 100644
+            --- a/README.txt
+            +++ b/README.txt
+            @@ -1 +1,2 @@
+             Synthetic baseline
+            +Synthetic changed line
+            diff --git a/untracked.txt b/untracked.txt
+            new file mode 100644
+            --- /dev/null
+            +++ b/untracked.txt
+            @@ -0,0 +1 @@
+            +Synthetic untracked fixture file
+        """.trimIndent()
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        val copiedText = AtomicReference<String?>(null)
+        val clipboard = object : ClipboardManager {
+            override fun getText(): AnnotatedString? = copiedText.get()?.let(::AnnotatedString)
+            override fun setText(annotatedString: AnnotatedString) { copiedText.set(annotatedString.text) }
+        }
+        runSkikoComposeUiTest(size = Size(1600f, 1000f)) {
+            setGitRouteContent(f, tabs) {
+                CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                    HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend)
+                }
+            }
+            waitUntil { onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() }
+            waitUntil { onAllNodesWithTag("git-diff-file-patch").fetchSemanticsNodes().size == 2 }
+
+            for (path in listOf("README.txt", "untracked.txt")) {
+                onNodeWithTag("git-diff-file-actions-$path").assertExists().performClick()
+                val popupBounds = onNodeWithTag("git-diff-file-actions-menu-$path").fetchSemanticsNode().boundsInRoot
+                assertEquals(212f, popupBounds.width, 1f)
+                val copyBounds = onNodeWithTag("git-diff-file-action-copy-$path").fetchSemanticsNode().boundsInRoot
+                assertEquals(28.5f, copyBounds.height, 0.5f)
+                onNodeWithText("复制路径").assertExists()
+                onNodeWithText("折叠文件").assertExists()
+                onNodeWithText("在编辑器中打开").assertDoesNotExist()
+                onNodeWithText("删除文件").assertDoesNotExist()
+                // Opening this nested trigger must not fire the header's full-row collapse click.
+                onAllNodesWithTag("git-diff-file-patch").assertCountEquals(2)
+                onNodeWithTag("git-diff-file-action-copy-$path").performClick()
+                waitUntil { copiedText.get() == path }
+                assertEquals(path, clipboard.getText()?.text)
+            }
+
+            onNodeWithTag("git-diff-file-actions-untracked.txt").performClick()
+            onNodeWithTag("git-diff-file-action-collapse-untracked.txt").performClick()
+            waitUntil { onAllNodesWithTag("git-diff-file-patch").fetchSemanticsNodes().size == 1 }
+            onAllNodesWithTag("git-diff-file").get(0).performClick()
+            waitUntil { onAllNodesWithTag("git-diff-file-patch").fetchSemanticsNodes().isEmpty() }
+            onAllNodesWithTag("git-diff-file").get(0).performClick()
+            waitUntil { onAllNodesWithTag("git-diff-file-patch").fetchSemanticsNodes().size == 1 }
         }
     }
 

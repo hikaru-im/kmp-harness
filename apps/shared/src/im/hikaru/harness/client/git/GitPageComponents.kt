@@ -859,6 +859,8 @@ private fun GitDiffFileCard(
     // Window position only feeds one-shot reveal scrolling, so it stays out of snapshot state: a
     // state write here would recompose every card on every scroll frame.
     val cardTopInWindow = remember { floatArrayOf(Float.NaN) }
+    val clipboardManager = LocalClipboardManager.current
+    var fileActionsExpanded by remember(file.path) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()
         .onGloballyPositioned {
             onHeaderPositioned(it.positionInParent().y.roundToInt())
@@ -883,6 +885,29 @@ private fun GitDiffFileCard(
                     style = MaterialTheme.typography.bodySmall)
                 HarnessText("-${file.deletedLines}", color = HarnessTokens.Colors.DiffRemoved,
                     style = MaterialTheme.typography.bodySmall)
+                HarnessMenu(
+                    expanded = fileActionsExpanded,
+                    entries = listOf(
+                        HarnessMenuEntry.Item("copy-path", "复制路径", testTag = "git-diff-file-action-copy-${file.path}"),
+                        HarnessMenuEntry.Item("collapse-file", "折叠文件", testTag = "git-diff-file-action-collapse-${file.path}"),
+                    ),
+                    onExpandedChange = { fileActionsExpanded = it },
+                    onSelect = { action ->
+                        when (action) {
+                            "copy-path" -> clipboardManager.setText(AnnotatedString(file.path))
+                            "collapse-file" -> onExpandedChange(false)
+                        }
+                    },
+                    popupModifier = Modifier.testTag("git-diff-file-actions-menu-${file.path}"),
+                    anchor = { toggle ->
+                        HarnessIconButton("文件操作", toggle, state = HarnessButtonState(),
+                            testTag = "git-diff-file-actions-${file.path}", size = HarnessControlSize.Compact) {
+                            HarnessIcon(HarnessIconName.More, Modifier.size(14.dp))
+                        }
+                    },
+                    popupWidth = 212.dp,
+                    itemHeight = 28.5.dp,
+                )
             }
         } else {
         SelectionContainer(Modifier.zIndex(if (stickyOffset > 0f) 1f else 0f)) {

@@ -207,6 +207,8 @@ HARNESS_GIT_SETTINGS_REPLICA_DIAGNOSTIC_DIR="$PROBE_DIR/actual" \
 
 **搜索编辑与菜单导航分工**：仅 workspace 跳转弹窗报告搜索框的实时焦点。输入框获焦时将空格、Home/End 交给文本编辑；筛选结果变化只更新活动项，不主动把焦点移出搜索框。方向键仍可把焦点移到结果，Enter 跳转、Esc 关闭；其他菜单保留原键盘行为。独立代码复审未发现新的产品代码问题。用当前 checkout 和独立 APFS 构建目录运行，workspace 路由与通用菜单键盘用例各通过 1 项：`/tmp/kmp-jump-final-route-verified.WGEWMG/route.log` 与 `/tmp/kmp-jump-menu-keys.sg8hac/menu.log`；通用菜单运行后只修改了 `jvm-app` 路由测试断言，未改 `ui-foundation` 源码或测试。路由断言覆盖筛选后搜索框保持焦点、Home/End 之后的插入位置、方向键转移焦点及 Enter、Esc、重开。测试分别验证注入 Spacebar 不触发选中关窗，以及输入空格后文本值正确；Compose Desktop 的按键注入器不为 Spacebar 生成字符，因此不把两项合起来等同于原生物理按键输入验证。仅完成定向验证；没有做全套测试或原生视觉验收。未提交。
 
+**单文件菜单候选（2026-11-27）**：历史采证记录 README 与 untracked 菜单均有「复制路径」「在编辑器中打开」「折叠文件」；untracked 菜单另有红色「删除文件」。本轮 workspace Changes 加入推断的溢出触发器，以及可工作的「复制路径」（复制展示的仓库相对路径）和「折叠文件」；不暴露未实现的编辑器打开或删除操作，legacy 路径不变。212 dp 菜单宽度与 28.5 dp 行高是候选值，不是完整原版视觉匹配证据；原始截图已从临时目录清理，触发方式也未经确认。定向生产路由测试尚未执行：shared 模块编译成功后，Amper 在读取 NTFS 源目录 `modules/llm-retry/resources` 属性时以 `Invalid argument` 退出，未进入 jvm-app 测试；日志 `/tmp/kmp-file-actions-final-route.xGxGqd/route.log`，构建目录 `/tmp/kmp-file-actions-final-build.SEfZJz`。原版来源菜单缺失项仍因现有来源模型不支持而不造假。
+
 ## 采集、导出与离线验收
 
 1. **采集原版。** 在已启用 CDP 的 Codex 桌面端打开带有可用模型和推理滑杆的空白 composer，把菜单保持关闭。默认连接 `http://127.0.0.1:9222`，也可用 `CDP_URL`（仅本机）和 `CDP_TARGET` 指定页面。采集只打开菜单、移动指针并退出菜单。
