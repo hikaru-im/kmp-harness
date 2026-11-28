@@ -470,11 +470,15 @@ public data class GitState(
     val diffRequest: GitDiffRequest = GitDiffRequest(),
     val diff: GitRead<GitDiffSnapshot> = GitRead.Unselected,
     /**
-     * The thread side panel's Changes (审查) read. It is a separate slot from [diff] on purpose:
-     * Codex's review tab owns its own source (`reviewSourceAtom`), so opening review or switching its
-     * stage filter must not rewrite the diff source the Settings → Git page is configured with.
+     * The thread side panel's Changes (审查) read. It is separate from [diff] and the workspace
+     * branch comparison: thread stage filters and sources must not overwrite either request.
      */
     val reviewDiff: GitRead<GitDiffSnapshot> = GitRead.Unselected,
+    /** Thread review options belong to the thread read, never Settings → Git's [diffRequest]. */
+    val reviewDiffRequest: GitDiffRequest = GitDiffRequest(),
+    /** Workspace Changes owns a separate branch comparison and never replaces the thread review read. */
+    val workspaceReviewDiff: GitRead<GitDiffSnapshot> = GitRead.Unselected,
+    val workspaceReviewDiffRequest: GitDiffRequest = GitDiffRequest(),
     /** Independent of [diff]: the Environment summary reads its own HEAD-based numbers. */
     val summaryStats: GitRead<GitDiffStats> = GitRead.Unselected,
     /** Rich-preview text per diff path, read lazily only while the preview toggle is on. */

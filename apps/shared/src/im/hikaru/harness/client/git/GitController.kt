@@ -11,7 +11,7 @@ public class GitController(scope: CoroutineScope, private val backend: GitBacken
     private val tasks = CoroutineScope(scope.coroutineContext + owner)
     private val mutableState = MutableStateFlow(GitState())
     public val state: StateFlow<GitState> = mutableState.asStateFlow()
-    private enum class Query { Repository, Status, Branches, Worktrees, Diff, ReviewDiff, Commit, SummaryStats }
+    private enum class Query { Repository, Status, Branches, Worktrees, Diff, ReviewDiff, WorkspaceReviewDiff, Commit, SummaryStats }
     private val jobs = mutableMapOf<Query, Job>()
     private val requests = mutableMapOf<Query, Long>()
     private val previewJobs = mutableMapOf<String, Job>()
@@ -537,11 +537,80 @@ public class GitController(scope: CoroutineScope, private val backend: GitBacken
         check(!closed)
         if (!state.value.canRefresh) return
         val repo = (state.value.repository as? GitRead.Ready<GitRepository>)?.value ?: return
-        val request = GitDiffRequest(source = state.value.changeFilter.diffSource)
+        val request = state.value.reviewDiffRequest.copy(source = state.value.changeFilter.diffSource, baseRef = null)
         read(Query.ReviewDiff, { it.copy(reviewDiff = GitRead.Loading) },
             { backend.diff(repo, request) },
             { snapshot -> mutableState.value = state.value.copy(reviewDiff = GitRead.Ready(snapshot)) },
             { s, e -> s.copy(reviewDiff = GitRead.Failed(e)) })
+    }
+
+    /** Select one of the two local review sources and clear any branch comparison. */
+    public fun selectReviewSource(source: GitDiffSource) {
+        check(!closed)
+        require(source != GitDiffSource.BaseBranch)
+        val current = state.value.reviewDiffRequest
+        val updated = current.copy(source = source, baseRef = null)
+        if (updated == current) return
+        mutableState.value = state.value.copy(reviewDiffRequest = updated)
+        refreshReviewDiff()
+    }
+
+    /** Read the workspace Changes comparison independently of the thread's local review diff. */
+    public fun refreshWorkspaceReviewDiff() {
+        check(!closed)
+        if (!state.value.canRefresh) return
+        val repo = (state.value.repository as? GitRead.Ready<GitRepository>)?.value ?: return
+        val request = state.value.workspaceReviewDiffRequest
+        if (request.source == GitDiffSource.BaseBranch && request.baseRef.isNullOrBlank()) return
+        read(Query.WorkspaceReviewDiff, { it.copy(workspaceReviewDiff = GitRead.Loading) },
+            { backend.diff(repo, request) },
+            { snapshot -> mutableState.value = state.value.copy(workspaceReviewDiff = GitRead.Ready(snapshot)) },
+            { s, e -> s.copy(workspaceReviewDiff = GitRead.Failed(e)) })
+    }
+
+    public fun selectWorkspaceReviewSource(source: GitDiffSource) {
+        check(!closed)
+        require(source != GitDiffSource.BaseBranch)
+        val current = state.value.workspaceReviewDiffRequest
+        val updated = current.copy(source = source, baseRef = null)
+        if (updated == current) return
+        mutableState.value = state.value.copy(workspaceReviewDiffRequest = updated)
+        refreshWorkspaceReviewDiff()
+    }
+
+    /** Select a real branch for the workspace Changes comparison; Settings → Git remains untouched. */
+    public fun selectReviewBaseBranch(ref: String) {
+        check(!closed)
+        val branch = (state.value.branches as? GitRead.Ready<List<GitBranch>>)?.value
+            ?.firstOrNull { it.ref == ref } ?: return
+        val current = state.value.workspaceReviewDiffRequest
+        mutableState.value = state.value.copy(workspaceReviewDiffRequest = current.copy(
+            source = GitDiffSource.BaseBranch, baseRef = branch.ref))
+        refreshWorkspaceReviewDiff()
+    }
+
+    public fun setReviewDiffOptions(loadFullFiles: Boolean? = null, hideWhitespace: Boolean? = null) {
+        check(!closed)
+        val current = state.value.reviewDiffRequest
+        val updated = current.copy(
+            loadFullFiles = loadFullFiles ?: current.loadFullFiles,
+            hideWhitespace = hideWhitespace ?: current.hideWhitespace,
+        )
+        if (updated == current) return
+        mutableState.value = state.value.copy(reviewDiffRequest = updated)
+        refreshReviewDiff()
+    }
+
+    public fun setWorkspaceReviewDiffOptions(loadFullFiles: Boolean? = null, hideWhitespace: Boolean? = null) {
+        check(!closed)
+        val current = state.value.workspaceReviewDiffRequest
+        val updated = current.copy(
+            loadFullFiles = loadFullFiles ?: current.loadFullFiles,
+            hideWhitespace = hideWhitespace ?: current.hideWhitespace,
+        )
+        if (updated == current) return
+        mutableState.value = state.value.copy(workspaceReviewDiffRequest = updated)
+        refreshWorkspaceReviewDiff()
     }
 
     /**
@@ -781,6 +850,7 @@ public class GitController(scope: CoroutineScope, private val backend: GitBacken
         // Only refresh the review half once someone has asked for it: an unopened Changes tab must
         // not add a second diff read to every repository refresh.
         if (state.value.reviewDiff !is GitRead.Unselected) refreshReviewDiff()
+        if (state.value.workspaceReviewDiff !is GitRead.Unselected) refreshWorkspaceReviewDiff()
         refreshCommitSnapshot()
     }
 

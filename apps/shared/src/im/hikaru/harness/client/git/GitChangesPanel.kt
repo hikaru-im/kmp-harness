@@ -67,25 +67,34 @@ public fun GitChangesPanel(
     modifier: Modifier = Modifier,
     onSelectFilter: (GitChangeFilter) -> Unit = {},
     onSelectSource: (GitDiffSource) -> Unit = {},
+    onSelectBaseBranch: (String) -> Unit = {},
     onRefresh: () -> Unit = {},
+    onReviewDiffOptionsChange: (loadFullFiles: Boolean?, hideWhitespace: Boolean?) -> Unit = { _, _ -> },
     onRequestPreviews: (List<String>) -> Unit = {},
     onStageChange: (GitStageAction, String) -> Unit = { _, _ -> },
     onHunkStageChange: (GitStageAction, String, String) -> Unit = { _, _, _ -> },
     revealPath: String? = null,
     onRevealConsumed: () -> Unit = {},
     unavailableReason: String? = null,
+    workspaceMode: Boolean? = null,
 ) {
     val filter = state.changeFilter
     val ready = (state.status as? GitRead.Ready<GitStatusSnapshot>)?.value
-    val readyDiff = (state.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value
-        ?.takeIf { it.request.source == filter.diffSource }
+    val workspace = workspaceMode ?: (LocalHarnessPaneTab.current?.id == HarnessChangesPage.id)
+    val panelState = if (workspace) state.copy(
+        reviewDiff = state.workspaceReviewDiff,
+        reviewDiffRequest = state.workspaceReviewDiffRequest,
+    ) else state
+    val reviewCanStage = state.canStage && !(workspace && panelState.reviewDiffRequest.source == GitDiffSource.BaseBranch)
+    val readyDiff = (panelState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value
+        ?.takeIf { it.request.source == filter.diffSource ||
+            (workspace && it.request.source == GitDiffSource.BaseBranch && !it.request.baseRef.isNullOrBlank()) }
     val document = if (readyDiff != null) remember(readyDiff.patch) { parseGitDiff(readyDiff.patch) } else null
     var selectedPath by remember(filter, readyDiff?.patch) { mutableStateOf<String?>(null) }
     var pendingRevealPath by remember(filter, readyDiff?.patch) { mutableStateOf<String?>(null) }
     fun selectPath(path: String) { selectedPath = path; pendingRevealPath = path }
     var fileQuery by remember { mutableStateOf("") }
     var filesVisible by remember { mutableStateOf(true) }
-    val workspace = LocalHarnessPaneTab.current?.id == HarnessChangesPage.id
     // Wrap is a view preference, independent of the current source, patch and content state.
     val wrapState = remember { mutableStateOf(false) }
     Column(modifier.fillMaxSize().testTag("git-changes-panel")) {
@@ -95,15 +104,27 @@ public fun GitChangesPanel(
         }
         @Composable fun Header(controls: (@Composable () -> Unit)? = null) {
             if (workspace) {
-                GitChangesHeader(state, ready?.changes.orEmpty(), document, onSelectFilter, onSelectSource,
-                    onSelectPath = ::selectPath, onRefresh, wrapState.value, { wrapState.value = it },
+                GitChangesHeader(panelState, ready?.changes.orEmpty(), document, onSelectFilter, onSelectSource,
+                    onSelectBaseBranch, onSelectPath = ::selectPath, onRefresh, wrapState.value, { wrapState.value = it },
                     controls, filesVisible, { filesVisible = !filesVisible })
             } else {
                 GitChangesLegacyHeader(state, ready?.changes.orEmpty(), document, onSelectFilter, onSelectSource,
                     onSelectPath = ::selectPath, onRefresh, wrapState.value, { wrapState.value = it })
             }
         }
-        val content = gitChangesContent(state)
+        val statusContent = gitChangesContent(state)
+        val content = if (workspace && panelState.reviewDiffRequest.source == GitDiffSource.BaseBranch && document != null) {
+            GitChangesContent.Changes(document.files.map { file ->
+                val status = when (file.status) {
+                    GitDiffFileStatus.Added -> 'A'
+                    GitDiffFileStatus.Deleted -> 'D'
+                    GitDiffFileStatus.Renamed -> 'R'
+                    GitDiffFileStatus.Copied -> 'C'
+                    GitDiffFileStatus.Modified -> 'M'
+                }
+                GitChange(file.path, indexStatus = ' ', worktreeStatus = status)
+            })
+        } else statusContent
         if (!workspace || content !is GitChangesContent.Changes || document == null) Header()
         when (content) {
             is GitChangesContent.Unavailable -> GitChangesError(content.reason, refresh = null)
@@ -126,13 +147,15 @@ public fun GitChangesPanel(
             is GitChangesContent.Changes -> {
                 if (workspace) {
                 val visibleFiles = content.visible.filter { it.path.contains(fileQuery, ignoreCase = true) }
-                GitChangesDiff(state, document, onRefresh, onRequestPreviews,
+                GitChangesDiff(panelState, document, onRefresh, onRequestPreviews,
+                    onReviewDiffOptionsChange = onReviewDiffOptionsChange,
                     revealPath = revealPath ?: pendingRevealPath,
                     onRevealConsumed = {
                         pendingRevealPath = null
                         if (revealPath != null) onRevealConsumed()
                     },
                     onHunkStageChange = onHunkStageChange,
+                    allowStage = reviewCanStage,
                     onSelectPath = ::selectPath,
                     wrapState = wrapState,
                     workspace = true,
@@ -161,7 +184,7 @@ public fun GitChangesPanel(
                             Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 4.dp)
                                 .verticalScroll(rememberScrollState())) {
                                 visibleFiles.forEach { change ->
-                                    GitChangesFileRow(change, document, state.canStage,
+                                    GitChangesFileRow(change, document, reviewCanStage,
                                         selected = change.path == (selectedPath ?: document?.files?.firstOrNull()?.path),
                                         onSelect = { selectPath(change.path) }, onStageChange)
                                 }
@@ -169,7 +192,7 @@ public fun GitChangesPanel(
                         }
                     }})
                 } else {
-                    GitChangesDiff(state, document, onRefresh, onRequestPreviews,
+                    GitChangesDiff(panelState, document, onRefresh, onRequestPreviews,
                         revealPath = revealPath ?: pendingRevealPath,
                         onRevealConsumed = { pendingRevealPath = null; if (revealPath != null) onRevealConsumed() },
                         onHunkStageChange = onHunkStageChange, wrapState = wrapState)
@@ -177,7 +200,7 @@ public fun GitChangesPanel(
                         .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         content.visible.forEach { change ->
-                            GitChangesFileRow(change, document, state.canStage,
+                            GitChangesFileRow(change, document, reviewCanStage,
                                 selected = change.path == (selectedPath ?: document?.files?.firstOrNull()?.path),
                                 onSelect = { selectPath(change.path) }, onStageChange)
                         }
@@ -209,7 +232,7 @@ private fun GitChangesLegacyHeader(
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).testTag("git-changes-header"),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         DiffFilterDropdown(state.changeFilter, counts, onSelectFilter)
-        ReviewSourceDropdown(state.changeFilter.diffSource, onSelectSource)
+        ReviewSourceDropdown(state, onSelectSource, onSelectBaseBranch = {})
         document?.let { GitChangesFileJumpDropdown(it, onSelectPath) }
         document?.let(::gitChangesLineStats)?.let { stats -> HarnessText(stats, Modifier.testTag("git-changes-stats"),
             style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted) }
@@ -228,6 +251,7 @@ private fun GitChangesHeader(
     document: GitDiffDocument?,
     onSelectFilter: (GitChangeFilter) -> Unit,
     onSelectSource: (GitDiffSource) -> Unit,
+    onSelectBaseBranch: (String) -> Unit,
     onSelectPath: (String) -> Unit,
     onRefresh: () -> Unit,
     wrap: Boolean,
@@ -242,7 +266,7 @@ private fun GitChangesHeader(
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.height(34.dp).clip(CircleShape).border(1.dp, HarnessTokens.Colors.BorderSubtle, CircleShape)
             .testTag("git-changes-source-group").padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-            ReviewSourceDropdown(state.changeFilter.diffSource, onSelectSource, showChevron = true)
+            ReviewSourceDropdown(state, onSelectSource, onSelectBaseBranch, showChevron = true)
             document?.let {
                 Spacer(Modifier.width(2.dp))
                 HarnessText("+${it.files.sumOf { file -> file.addedLines }}", Modifier.offset(y = 1.dp),
@@ -373,63 +397,128 @@ private fun DiffFilterDropdown(
 }
 
 /**
- * Codex's Review source control is separate from the stage filter. Only the two local sources are
- * offered here because those are the sources backed by the current verified Git contract; cloud,
- * last-turn, commit and PR sources are not fabricated as empty data.
+ * Codex's Review source control is separate from the stage filter. Workspace Changes also offers
+ * comparisons against branches returned by the repository; cloud, last-turn, commit and PR sources
+ * are not fabricated as empty data. The thread panel keeps its two local review sources.
  */
 @Composable
 private fun ReviewSourceDropdown(
-    selected: GitDiffSource,
+    state: GitState,
     onSelect: (GitDiffSource) -> Unit,
+    onSelectBaseBranch: (String) -> Unit,
     showChevron: Boolean = false,
 ) {
-    var expanded by remember(selected) { mutableStateOf(false) }
+    val request = state.reviewDiffRequest
+    val workspace = showChevron
+    val selected = if (workspace) request.source else state.changeFilter.diffSource
+    val branches = (state.branches as? GitRead.Ready<List<GitBranch>>)?.value.orEmpty()
+    val selectedBranch = branches.firstOrNull { it.ref == request.baseRef }
+    var expanded by remember(selected, request.baseRef) { mutableStateOf(false) }
+    var branchesExpanded by remember(selected, request.baseRef, branches) { mutableStateOf(false) }
+    var branchMenuOpen by remember(selected, request.baseRef, branches) { mutableStateOf(false) }
     val options = listOf(GitDiffSource.WorkingTree, GitDiffSource.Index)
-    HarnessMenu(
-        expanded = expanded,
-        entries = options.map { source ->
-            HarnessMenuEntry.Item(
-                key = source.name,
-                text = when (source) {
-                    GitDiffSource.WorkingTree -> "未提交"
-                    GitDiffSource.Index -> "暂存区"
-                    GitDiffSource.BaseBranch -> "基准分支"
-                },
-                selected = source == selected,
-                testTag = "git-changes-source-" + source.name.lowercase(),
-            )
-        },
-        onExpandedChange = { expanded = it },
-        onSelect = { key -> options.firstOrNull { it.name == key }?.let(onSelect) },
-        popupModifier = Modifier.testTag("git-changes-source-menu"),
-        popupWidth = if (showChevron) 202.dp else null,
-        itemHeight = if (showChevron) 28.5.dp else HarnessTokens.Control.Row,
-        anchor = { toggle ->
-            val text = when (selected) {
+    val branchEntry = when (state.branches) {
+        GitRead.Unselected, GitRead.Loading -> "正在加载分支…"
+        is GitRead.Failed -> "分支读取失败"
+        is GitRead.Ready -> if (branches.isEmpty()) "没有可比较分支" else "分支"
+    }
+    val menuItems = buildList {
+        options.forEach { source -> add(HarnessMenuEntry.Item(
+            key = source.name,
+            text = when (source) {
                 GitDiffSource.WorkingTree -> "未提交"
                 GitDiffSource.Index -> "暂存区"
                 GitDiffSource.BaseBranch -> "基准分支"
+            },
+            selected = source == selected,
+            testTag = "git-changes-source-" + source.name.lowercase(),
+        )) }
+        if (workspace) {
+            add(HarnessMenuEntry.Separator)
+            add(HarnessMenuEntry.Item(
+                key = "base-branch",
+                text = branchEntry,
+                enabled = state.branches is GitRead.Ready && branches.isNotEmpty(),
+                selected = selected == GitDiffSource.BaseBranch,
+                testTag = "git-changes-source-branch",
+            ))
+        }
+    }
+    @Composable fun SourceAnchor(toggle: () -> Unit) {
+        val text = when (selected) {
+            GitDiffSource.WorkingTree -> "未提交"
+            GitDiffSource.Index -> "暂存区"
+            GitDiffSource.BaseBranch -> selectedBranch?.let { gitRefLabel(it.ref) }
+                ?: request.baseRef?.let(::gitRefLabel) ?: "基准分支"
+        }
+        if (showChevron) {
+            val interactions = remember { MutableInteractionSource() }
+            val hovered by interactions.collectIsHoveredAsState()
+            val focused by interactions.collectIsFocusedAsState()
+            val keyboardFocus = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
+            Row(Modifier.height(28.dp).clip(CircleShape)
+                .background(if (hovered) HarnessTokens.Colors.HoverBackground else Color.Transparent)
+                .border(1.dp, if (focused && keyboardFocus) HarnessTokens.Colors.BorderFocused else Color.Transparent, CircleShape)
+                .hoverable(interactions).harnessPointer()
+                .clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = toggle)
+                .testTag("git-changes-source").padding(start = 12.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                HarnessText(text, Modifier.offset(y = 1.dp), style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
+                    lineHeight = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)))
+                HarnessIcon(HarnessIconName.ChevronDown, Modifier.offset(y = 1.dp).size(12.dp))
             }
-            if (showChevron) {
-                val interactions = remember { MutableInteractionSource() }
-                val hovered by interactions.collectIsHoveredAsState()
-                val focused by interactions.collectIsFocusedAsState()
-                val keyboardFocus = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode == androidx.compose.ui.input.InputMode.Keyboard
-                Row(Modifier.height(28.dp).clip(CircleShape)
-                    .background(if (hovered) HarnessTokens.Colors.HoverBackground else Color.Transparent)
-                    .border(1.dp, if (focused && keyboardFocus) HarnessTokens.Colors.BorderFocused else Color.Transparent, CircleShape)
-                    .hoverable(interactions).harnessPointer()
-                    .clickable(interactionSource = interactions, indication = null, role = Role.Button, onClick = toggle)
-                    .testTag("git-changes-source").padding(start = 12.dp, end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HarnessText(text, Modifier.offset(y = 1.dp), style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
-                        lineHeight = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)))
-                    HarnessIcon(HarnessIconName.ChevronDown, Modifier.offset(y = 1.dp).size(12.dp))
-                }
-            } else HarnessButton(text, toggle, testTag = "git-changes-source",
-                variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact)
+        } else HarnessButton(text, toggle, testTag = "git-changes-source",
+            variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact)
+    }
+    if (branchesExpanded) HarnessMenu(
+        expanded = branchMenuOpen,
+        entries = listOf(HarnessMenuEntry.Item(
+            key = "back",
+            text = "返回来源",
+            testTag = "git-changes-branch-back",
+        )) + branches.map { branch -> HarnessMenuEntry.Item(
+            key = branch.ref,
+            text = gitRefLabel(branch.ref) + if (branch.current) "（当前）" else "",
+            selected = request.source == GitDiffSource.BaseBranch && request.baseRef == branch.ref,
+            testTag = "git-changes-branch-" + branch.ref.replace(Regex("[^A-Za-z0-9_-]"), "-"),
+        ) },
+        // Keep this menu composed when it closes: HarnessMenu dispatches selections after dismissal.
+        onExpandedChange = { branchMenuOpen = it },
+        onSelect = { ref ->
+            branchesExpanded = false
+            if (ref == "back") expanded = true
+            else branches.firstOrNull { it.ref == ref }?.let { onSelectBaseBranch(it.ref) }
         },
+        popupModifier = Modifier.testTag("git-changes-branch-menu"),
+        popupWidth = 202.dp,
+        itemHeight = 28.5.dp,
+        anchor = { toggle ->
+            SourceAnchor {
+                if (branchMenuOpen) toggle()
+                else {
+                    branchesExpanded = false
+                    expanded = true
+                }
+            }
+        },
+    ) else HarnessMenu(
+        expanded = expanded,
+        entries = menuItems,
+        onExpandedChange = { expanded = it },
+        onSelect = { key ->
+            when {
+                key == "base-branch" && branches.isNotEmpty() -> {
+                    branchMenuOpen = true
+                    branchesExpanded = true
+                }
+                else -> options.firstOrNull { it.name == key }?.let(onSelect)
+            }
+        },
+        popupModifier = Modifier.testTag("git-changes-source-menu"),
+        popupWidth = if (showChevron) 202.dp else null,
+        itemHeight = if (showChevron) 28.5.dp else HarnessTokens.Control.Row,
+        anchor = { toggle -> SourceAnchor(toggle) },
     )
 }
 
@@ -622,9 +711,11 @@ private fun GitChangesDiff(
     document: GitDiffDocument?,
     onRefresh: () -> Unit,
     onRequestPreviews: (List<String>) -> Unit,
+    onReviewDiffOptionsChange: (loadFullFiles: Boolean?, hideWhitespace: Boolean?) -> Unit = { _, _ -> },
     revealPath: String? = null,
     onRevealConsumed: () -> Unit = {},
     onHunkStageChange: (GitStageAction, String, String) -> Unit = { _, _, _ -> },
+    allowStage: Boolean = true,
     onSelectPath: (String) -> Unit = {},
     wrapState: MutableState<Boolean>,
     workspace: Boolean = false,
@@ -648,15 +739,20 @@ private fun GitChangesDiff(
             .testTag("git-changes-diff")) {
             GitPatch(patch = (diff as? GitRead.Ready<GitDiffSnapshot>)?.value?.patch.orEmpty(),
                 previewFiles = state.previewFiles,
+                hideWhitespace = state.reviewDiffRequest.hideWhitespace,
+                onToggleHideWhitespace = { onReviewDiffOptionsChange(null, it) },
+                loadFullFiles = state.reviewDiffRequest.loadFullFiles,
+                onToggleLoadFullFiles = { onReviewDiffOptionsChange(it, null) },
                 onRequestPreviews = onRequestPreviews,
                 onSelectPath = onSelectPath,
                 wrapState = wrapState,
-                workspace = workspace, workspaceHeader = workspaceHeader, workspaceSidebar = workspaceSidebar,
+                workspace = workspace, reviewOptionsEnabled = true,
+                workspaceHeader = workspaceHeader, workspaceSidebar = workspaceSidebar,
                 onRefresh = onRefresh,
                 refreshDisabled = !state.canRefresh || state.pageMutationBusy,
                 revealPath = revealPath,
                 onRevealConsumed = onRevealConsumed,
-                hunkAction = if (state.canStage) {
+                hunkAction = if (allowStage && state.canStage) {
                     if (state.changeFilter == GitChangeFilter.Unstaged) GitStageAction.Stage else GitStageAction.Unstage
                 } else null,
                 onHunkAction = { file, _, patch, action -> onHunkStageChange(action, file.path, patch) },

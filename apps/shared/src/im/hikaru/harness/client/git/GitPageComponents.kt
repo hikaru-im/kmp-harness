@@ -263,6 +263,7 @@ internal fun GitPatch(
     onHunkAction: (GitDiffFile, Int, String, GitStageAction) -> Unit = { _, _, _, _ -> },
     wrapState: MutableState<Boolean> = remember { mutableStateOf(false) },
     workspace: Boolean = false,
+    reviewOptionsEnabled: Boolean = false,
     workspaceHeader: (@Composable (@Composable () -> Unit) -> Unit)? = null,
     workspaceSidebar: (@Composable () -> Unit)? = null,
 ) {
@@ -291,7 +292,7 @@ internal fun GitPatch(
         initialRevealPath = revealPath,
         onInitialRevealConsumed = onRevealConsumed,
         hunkAction = hunkAction,
-        onHunkAction = onHunkAction, workspace = workspace,
+        onHunkAction = onHunkAction, workspace = workspace, reviewOptionsEnabled = reviewOptionsEnabled,
         workspaceHeader = workspaceHeader, workspaceSidebar = workspaceSidebar)
 }
 
@@ -370,6 +371,7 @@ internal fun GitDiffView(
     hunkAction: GitStageAction? = null,
     onHunkAction: (GitDiffFile, Int, String, GitStageAction) -> Unit = { _, _, _, _ -> },
     workspace: Boolean = false,
+    reviewOptionsEnabled: Boolean = false,
     workspaceHeader: (@Composable (@Composable () -> Unit) -> Unit)? = null,
     workspaceSidebar: (@Composable () -> Unit)? = null,
 ) {
@@ -453,6 +455,7 @@ internal fun GitDiffView(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     GitDiffOptionsMenu(
                         compact = true,
+                        reviewOptionsEnabled = reviewOptionsEnabled,
                         wrap = wrap,
                         onWrapChange = onWrapChange,
                         expanded = allExpanded,
@@ -752,6 +755,7 @@ private fun GitDiffOptionsMenu(
     onCopyGitApplyCommand: () -> Unit = {},
     copyGitApplyCommandDisabled: Boolean = false,
     compact: Boolean = false,
+    reviewOptionsEnabled: Boolean = false,
 ) {
     var open by remember { mutableStateOf(false) }
     val entries = buildList {
@@ -759,10 +763,10 @@ private fun GitDiffOptionsMenu(
             add(HarnessMenuEntry.Item(key = "wrap", text = "自动换行", selected = wrap))
             add(HarnessMenuEntry.Item(key = "expand", text = if (expanded) "折叠全部差异" else "展开全部差异"))
         }
-        add(HarnessMenuEntry.Item(key = "load-full-files", text = "加载完整文件", selected = loadFullFiles, enabled = !compact))
+        add(HarnessMenuEntry.Item(key = "load-full-files", text = "加载完整文件", selected = loadFullFiles, enabled = !compact || reviewOptionsEnabled))
         add(HarnessMenuEntry.Item(key = "rich-preview", text = "渲染预览", selected = richPreview))
         add(HarnessMenuEntry.Item(key = "word-diffs", text = "词级差异", selected = wordDiffs))
-        add(HarnessMenuEntry.Item(key = "hide-whitespace", text = "隐藏空白字符", selected = hideWhitespace, enabled = !compact))
+        add(HarnessMenuEntry.Item(key = "hide-whitespace", text = "隐藏空白字符", selected = hideWhitespace, enabled = !compact || reviewOptionsEnabled))
         add(HarnessMenuEntry.Item(key = "hide-imports", text = "隐藏导入内容", selected = hideImports))
         if (!compact) add(HarnessMenuEntry.Item(key = "refresh", text = "刷新", enabled = !refreshDisabled))
         add(HarnessMenuEntry.Item(key = "copy-git-apply", text = "复制 git apply 命令",

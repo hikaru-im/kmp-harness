@@ -424,6 +424,34 @@ class GitChangesPanelInteractionTest {
     }
 
     @Test
+    fun workspaceBranchReviewAndLegacyLocalReviewKeepIndependentRequests() {
+        val fixture = GitChangesFixture()
+        try {
+            val baseRef = "refs/heads/main"
+            fixture.git.selectReviewBaseBranch(baseRef)
+            fixture.git.setWorkspaceReviewDiffOptions(loadFullFiles = true, hideWhitespace = true)
+            assertEquals(GitDiffSource.BaseBranch, fixture.git.state.value.workspaceReviewDiffRequest.source)
+            assertEquals(baseRef, fixture.git.state.value.workspaceReviewDiffRequest.baseRef)
+            assertTrue(fixture.git.state.value.workspaceReviewDiffRequest.loadFullFiles)
+            assertTrue(fixture.git.state.value.workspaceReviewDiffRequest.hideWhitespace)
+
+            // Mounting the thread Changes read requests its local source without touching the workspace.
+            fixture.git.selectReviewSource(GitDiffSource.WorkingTree)
+            val state = fixture.git.state.value
+            assertEquals(GitDiffSource.WorkingTree, state.reviewDiffRequest.source)
+            assertEquals(GitDiffSource.BaseBranch, state.workspaceReviewDiffRequest.source)
+            assertEquals(baseRef, state.workspaceReviewDiffRequest.baseRef)
+            assertEquals(GitDiffSource.BaseBranch, (state.workspaceReviewDiff as GitRead.Ready).value.request.source)
+            assertEquals(baseRef, (state.workspaceReviewDiff as GitRead.Ready).value.request.baseRef)
+            assertTrue((state.workspaceReviewDiff as GitRead.Ready).value.request.loadFullFiles)
+            assertTrue((state.workspaceReviewDiff as GitRead.Ready).value.request.hideWhitespace)
+            assertTrue(fixture.backend.diffRequests.any {
+                it.source == GitDiffSource.WorkingTree && it.baseRef == null
+            }, fixture.backend.diffRequests.toString())
+        } finally { fixture.close() }
+    }
+
+    @Test
     fun emptyChangesContentWithoutAnInjectedReviewSlotIsHonest() {
         runSkikoComposeUiTest(size = Size(420f, 800f)) {
             val scope = ThreadPanelScope(HostId("no-review-host"), SessionId("parent"))
@@ -482,6 +510,7 @@ private class ReadOnlyGitBackend(private val clean: Boolean = false) : GitBacken
     var statusFailure: GitFailure? = null
     var statusReads = 0
     val reviewReads = mutableListOf<GitDiffSource>()
+    val diffRequests = mutableListOf<GitDiffRequest>()
     val mutations = mutableListOf<String>()
     private val repository = GitRepository(binding, "/fixture/project", "/fixture/project/.git", "/fixture/project/.git")
 
@@ -495,6 +524,7 @@ private class ReadOnlyGitBackend(private val clean: Boolean = false) : GitBacken
     override suspend fun worktrees(repository: GitRepository) = listOf(GitWorktree(repository.root, "a".repeat(40), "refs/heads/main"))
     override suspend fun diff(repository: GitRepository, request: GitDiffRequest): GitDiffSnapshot {
         reviewReads += request.source
+        diffRequests += request
         return GitDiffSnapshot(request, if (changes.isEmpty()) "" else when (request.source) {
             GitDiffSource.Index -> STAGED_PATCH
             else -> WORKTREE_PATCH

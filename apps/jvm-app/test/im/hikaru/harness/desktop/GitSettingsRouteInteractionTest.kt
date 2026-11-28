@@ -392,6 +392,179 @@ class GitSettingsRouteInteractionTest {
         }
     }
 
+    @Test
+    fun workspaceReviewOptionsRefreshOnlyTheSelectedReviewSource() {
+        val f = GitRouteFixture()
+        f.reads.changes = listOf(GitChange("README.txt", indexStatus = 'M', worktreeStatus = 'M'))
+        f.reads.patch = """
+            diff --git a/README.txt b/README.txt
+            index 1111111..2222222 100644
+            --- a/README.txt
+            +++ b/README.txt
+            @@ -1 +1,2 @@
+             Before
+            +After
+        """.trimIndent()
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(1800f, 1100f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    themeMode = HarnessThemeMode.Light)
+            }
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() &&
+                    f.reads.diffReads.isNotEmpty()
+            }
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:rich-preview").assertIsEnabled().performClick()
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:rich-preview").assertIsSelected()
+            onNodeWithTag("menu:word-diffs").assertIsSelected().performClick()
+            onNodeWithTag("git-diff-options").performClick()
+            onNodeWithTag("menu:word-diffs").assertIsNotSelected()
+            onNodeWithTag("git-diff-options").performClick()
+
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithTag("git-diff-options").fetchSemanticsNodes().isNotEmpty()
+            }
+            fun toggleOption(tag: String, check: (GitDiffRequest) -> Boolean) {
+                val readsBefore = f.reads.diffReads.size
+                onNodeWithTag("git-diff-options").performClick()
+                onNodeWithTag("menu:$tag").assertExists().assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) {
+                    f.reads.diffReads.size > readsBefore && check(f.reads.diffReads.last().second)
+                }
+            }
+            toggleOption("load-full-files") { it.source == GitDiffSource.WorkingTree && it.loadFullFiles }
+            toggleOption("hide-whitespace") {
+                it.source == GitDiffSource.WorkingTree && it.loadFullFiles && it.hideWhitespace
+            }
+            onNodeWithTag("git-changes-source").performClick()
+            onNodeWithTag("git-changes-source-index").performClick()
+            waitUntil(timeoutMillis = 10_000) {
+                f.reads.diffReads.lastOrNull()?.second?.source == GitDiffSource.Index
+            }
+            toggleOption("load-full-files") { it.source == GitDiffSource.Index && !it.loadFullFiles && it.hideWhitespace }
+            toggleOption("hide-whitespace") { it.source == GitDiffSource.Index && !it.loadFullFiles && !it.hideWhitespace }
+            assertEquals(GitDiffSource.Index, f.reads.diffReads.last().second.source)
+            assertTrue(f.reads.diffReads.any { it.second.source == GitDiffSource.WorkingTree &&
+                it.second.loadFullFiles && !it.second.hideWhitespace })
+            assertTrue(f.reads.diffReads.any { it.second.source == GitDiffSource.WorkingTree &&
+                it.second.loadFullFiles && it.second.hideWhitespace })
+            assertTrue(f.reads.diffReads.any { it.second.source == GitDiffSource.Index &&
+                !it.second.loadFullFiles && it.second.hideWhitespace })
+            assertTrue(f.reads.diffReads.any { it.second.source == GitDiffSource.Index &&
+                !it.second.loadFullFiles && !it.second.hideWhitespace })
+        }
+    }
+
+    @Test
+    fun workspaceReviewCanCompareAgainstAnExistingBranch() {
+        val f = GitRouteFixture()
+        val branchRef = "refs/heads/feature-test"
+        f.reads.extraRefs = listOf(GitBranch(branchRef, GitWorktreesPageFixture.featureOid, false, false))
+        f.reads.changes = listOf(GitChange("README.txt", indexStatus = 'M', worktreeStatus = 'M'))
+        f.reads.patch = """
+            diff --git a/README.txt b/README.txt
+            index 1111111..2222222 100644
+            --- a/README.txt
+            +++ b/README.txt
+            @@ -1 +1,2 @@
+             Before
+            +After
+        """.trimIndent()
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(1800f, 1100f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    themeMode = HarnessThemeMode.Light)
+            }
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() &&
+                    f.reads.diffReads.isNotEmpty()
+            }
+            fun toggleOption(tag: String, check: (GitDiffRequest) -> Boolean) {
+                val readsBefore = f.reads.diffReads.size
+                onNodeWithTag("git-diff-options").performClick()
+                onNodeWithTag("menu:$tag").assertIsEnabled().performClick()
+                waitUntil(timeoutMillis = 10_000) {
+                    f.reads.diffReads.size > readsBefore && check(f.reads.diffReads.last().second)
+                }
+            }
+            toggleOption("load-full-files") { it.loadFullFiles }
+            toggleOption("hide-whitespace") { it.loadFullFiles && it.hideWhitespace }
+
+            val source = onNodeWithTag("git-changes-source")
+            val sourceMenu = onNodeWithTag("git-changes-source-menu")
+            val branchEntry = onNodeWithTag("git-changes-source-branch")
+            val branchMenu = onNodeWithTag("git-changes-branch-menu")
+            val branch = onNodeWithTag("git-changes-branch-refs-heads-feature-test")
+
+            source.performClick()
+            branchEntry.assertIsEnabled().assertTextEquals("分支").performClick()
+            sourceMenu.assertDoesNotExist()
+            branchMenu.assertExists()
+            onNodeWithTag("git-changes-branch-back").performClick()
+            branchMenu.assertDoesNotExist()
+            sourceMenu.assertExists()
+
+            branchEntry.performClick()
+            branchMenu.assertExists().performKeyInput { keyDown(Key.Escape); keyUp(Key.Escape) }
+            branchMenu.assertDoesNotExist()
+            sourceMenu.assertDoesNotExist()
+            assertTrue(f.reads.diffReads.none { it.second.source == GitDiffSource.BaseBranch })
+
+            source.performClick()
+            sourceMenu.assertExists()
+            branchMenu.assertDoesNotExist()
+            branchEntry.performClick()
+            branch.assertExists().performClick()
+            waitUntil(timeoutMillis = 10_000) {
+                f.reads.diffReads.any { (_, request) ->
+                    request.source == GitDiffSource.BaseBranch && request.baseRef == branchRef
+                }
+            }
+            assertTrue(f.reads.diffReads.last().second.loadFullFiles, f.reads.diffReads.toString())
+            assertTrue(f.reads.diffReads.last().second.hideWhitespace, f.reads.diffReads.toString())
+            onNodeWithTag("git-changes-source").assertTextContains("feature-test")
+            assertTrue(f.reads.diffReads.none { it.second.source == GitDiffSource.BaseBranch && it.second.baseRef != branchRef })
+
+        }
+    }
+
+    @Test
+    fun workspaceReviewDoesNotOfferABaseBranchWhenNoBranchesExist() {
+        val f = GitRouteFixture()
+        f.reads.emptyRefs = true
+        f.reads.changes = listOf(GitChange("README.txt", indexStatus = ' ', worktreeStatus = 'M'))
+        f.reads.patch = """
+            diff --git a/README.txt b/README.txt
+            index 1111111..2222222 100644
+            --- a/README.txt
+            +++ b/README.txt
+            @@ -1 +1,2 @@
+             Before
+            +After
+        """.trimIndent()
+        val tabs = HarnessTabStripState(listOf(HarnessChangesPage), HarnessChangesPage.id,
+            initialConversation = PageId.Thread("source")).apply { toggleTabsHidden() }
+        runSkikoComposeUiTest(size = Size(1800f, 1100f)) {
+            setGitRouteContent(f, tabs) {
+                HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local, gitBackend = f.backend,
+                    themeMode = HarnessThemeMode.Light)
+            }
+            waitUntil(timeoutMillis = 10_000) {
+                onAllNodesWithTag("git-changes-file-README.txt").fetchSemanticsNodes().isNotEmpty() &&
+                    f.reads.diffReads.isNotEmpty()
+            }
+            onNodeWithTag("git-changes-source").performClick()
+            onNodeWithTag("git-changes-source-branch").assertIsNotEnabled().assertTextContains("没有可比较分支")
+            assertTrue(f.reads.diffReads.none { it.second.source == GitDiffSource.BaseBranch })
+        }
+    }
+
     /** The fresh uncommitted baseline is a workspace tab, not a branch-empty thread-panel slot. */
     @Test
     fun populatedWorkspaceChangesUsesContinuousDiffAndRightFileLane() {
@@ -474,10 +647,10 @@ class GitSettingsRouteInteractionTest {
                 onNodeWithTag("git-changes-source").performClick()
             }
             onNodeWithTag("git-diff-options").performClick()
-            onNodeWithTag("menu:load-full-files").assertExists().assertIsNotEnabled()
+            onNodeWithTag("menu:load-full-files").assertExists().assertIsEnabled()
             onNodeWithTag("menu:rich-preview").assertExists().assertIsEnabled()
             onNodeWithTag("menu:word-diffs").assertExists().assertIsSelected()
-            onNodeWithTag("menu:hide-whitespace").assertExists().assertIsNotEnabled()
+            onNodeWithTag("menu:hide-whitespace").assertExists().assertIsEnabled()
             onNodeWithTag("menu:hide-imports").assertExists().assertIsEnabled()
             assertEquals(28.5f, onNodeWithTag("menu:word-diffs").fetchSemanticsNode().boundsInRoot.height, 0.5f)
             captureMenu("HARNESS_CHANGES_MENU_OPTIONS_PNG", "menu:rich-preview", parent = true)

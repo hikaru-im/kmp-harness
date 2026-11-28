@@ -1392,30 +1392,44 @@ public fun HarnessApp(
             }
         }
     }
-    val workspaceChangesContent: @Composable () -> Unit = {
-        key(panelOwner, panels?.ownerGeneration, gitThreadCwd, gitBinding) {
+    val workspaceChangesContent: @Composable (workspaceReview: Boolean) -> Unit = { workspaceReview ->
+        key(panelOwner, panels?.ownerGeneration, gitThreadCwd, gitBinding, workspaceReview) {
             val dockState = gitState.takeIf { threadOwnsPanel && gitThreadCwd != null && it.selectedCwd == gitThreadCwd }
                 ?: GitState(binding = gitBinding)
-            LaunchedEffect(git, dockState.repository, dockState.changeFilter, page) {
+            LaunchedEffect(git, dockState.repository, dockState.changeFilter, page, workspaceReview) {
                 if (dockState.repository !is GitRead.Ready || !currentThreadGit()) return@LaunchedEffect
-                if ((gitState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request?.source ==
-                    gitState.changeFilter.diffSource) return@LaunchedEffect
-                git.refreshReviewDiff()
+                if (workspaceReview) {
+                    val loaded = (gitState.workspaceReviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request
+                    if (loaded != gitState.workspaceReviewDiffRequest) git.refreshWorkspaceReviewDiff()
+                } else if ((gitState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request?.source !=
+                    gitState.changeFilter.diffSource) git.refreshReviewDiff()
             }
             GitChangesPanel(
                 state = dockState,
+                workspaceMode = workspaceReview,
                 unavailableReason = if (!threadOwnsPanel || gitThreadCwd == null)
                     "当前没有可用的会话工作目录。" else null,
                 onSelectFilter = { filter ->
                     if (currentThreadGit()) {
                         git.selectChangeFilter(filter)
-                        git.refreshReviewDiff()
+                        if (workspaceReview) git.selectWorkspaceReviewSource(filter.diffSource)
+                        else git.selectReviewSource(filter.diffSource)
                     }
                 },
                 onSelectSource = { source ->
                     if (currentThreadGit()) {
                         git.selectChangeFilter(if (source == GitDiffSource.Index) GitChangeFilter.Staged else GitChangeFilter.Unstaged)
-                        git.refreshReviewDiff()
+                        if (workspaceReview) git.selectWorkspaceReviewSource(source)
+                        else git.selectReviewSource(source)
+                    }
+                },
+                onSelectBaseBranch = { ref ->
+                    if (currentThreadGit() && workspaceReview) git.selectReviewBaseBranch(ref)
+                },
+                onReviewDiffOptionsChange = { loadFullFiles, hideWhitespace ->
+                    if (currentThreadGit()) {
+                        if (workspaceReview) git.setWorkspaceReviewDiffOptions(loadFullFiles, hideWhitespace)
+                        else git.setReviewDiffOptions(loadFullFiles, hideWhitespace)
                     }
                 },
                 // `codex.review.refreshGitQueries` re-reads status, branches, diff and the review
@@ -1451,7 +1465,7 @@ public fun HarnessApp(
             ptyController = ptyController, ptyState = ptyState,
             // The thread review has its own diff slot. Do not render or mutate the Worktrees picker’s
             // repository (or an earlier thread's snapshot) during an asynchronous cwd/Host change.
-            changesContent = workspaceChangesContent) }
+            changesContent = { workspaceChangesContent(false) }) }
     }
     val defaultRoot: @Composable () -> Unit = {
         val shellDensity = LocalDensity.current
@@ -1481,7 +1495,7 @@ public fun HarnessApp(
             val paneConversationState = conversationState
             val paneConversation = conversation
             when (current) {
-                PageId.Changes -> workspaceChangesContent()
+                PageId.Changes -> workspaceChangesContent(true)
                 PageId.Home -> LiveHomeSurface(hostLabel = host?.displayName, content = homeComposer)
 
                 PageId.NewTab -> NewTabPage(
