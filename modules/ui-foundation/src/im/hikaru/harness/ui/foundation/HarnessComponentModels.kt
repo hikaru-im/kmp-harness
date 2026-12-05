@@ -26,6 +26,11 @@ public sealed interface HarnessMenuEntry {
         val destructive: Boolean = false,
         val shortcut: String? = null,
         val testTag: String = "menu:$key",
+        /** Opt-in cascading submenu; empty for all existing menu entries. */
+        val children: List<Item> = emptyList(),
+        val childrenTestTag: String? = null,
+        /** A Back row dismisses only its current submenu. */
+        val back: Boolean = false,
     ) : HarnessMenuEntry {
         public val interactive: Boolean get() = state.canInteract(enabled)
     }
@@ -49,12 +54,16 @@ internal fun navigateHarnessKeys(keys: List<String>, current: String?, direction
 /** Separators and unavailable actions never become keyboard selection targets. */
 public class HarnessMenuModel(public val entries: List<HarnessMenuEntry>) {
     private val items = entries.filterIsInstance<HarnessMenuEntry.Item>()
+    private fun flatten(items: List<HarnessMenuEntry.Item>): Sequence<HarnessMenuEntry.Item> =
+        items.asSequence().flatMap { sequenceOf(it) + flatten(it.children) }
+    private val allItems = flatten(items).toList()
     init {
-        require(items.all { it.key.isNotBlank() }) { "Menu keys must not be blank" }
-        require(items.map { it.key }.distinct().size == items.size) { "Menu keys must be unique" }
+        require(allItems.all { it.key.isNotBlank() }) { "Menu keys must not be blank" }
+        require(allItems.map { it.key }.distinct().size == allItems.size) { "Menu keys must be unique" }
     }
 
-    public fun selectable(key: String?): HarnessMenuEntry.Item? = items.firstOrNull { it.key == key && it.interactive }
+    public fun selectable(key: String?): HarnessMenuEntry.Item? = allItems.firstOrNull { it.key == key && it.interactive }
+    public fun topLevelSelectable(key: String?): HarnessMenuEntry.Item? = items.firstOrNull { it.key == key && it.interactive }
     public fun navigate(current: String?, direction: HarnessNavigation): String? =
         navigateHarnessKeys(items.filter { it.interactive }.map { it.key }, current, direction)
 }

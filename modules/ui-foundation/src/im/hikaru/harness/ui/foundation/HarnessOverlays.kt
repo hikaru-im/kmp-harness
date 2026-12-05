@@ -39,6 +39,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -212,10 +214,12 @@ public fun HarnessMenu(
     headerContent: (@Composable ColumnScope.() -> Unit)? = null,
     emptyContent: (@Composable ColumnScope.() -> Unit)? = null,
     isHeaderInputFocused: (() -> Boolean)? = null,
+    onItemHover: ((String) -> Unit)? = null,
 ) {
     val snapshot = entries.toList()
     val model = remember(snapshot) { HarnessMenuModel(snapshot) }
     var activeKey by remember { mutableStateOf<String?>(null) }
+    var submenuKey by remember(snapshot) { mutableStateOf<String?>(null) }
     var selection by remember { mutableStateOf(HarnessMenuSelection()) }
     // Scope changes invalidate both queued selections and retained platform callbacks, including A -> B -> A.
     val lifetime = remember(snapshot, selectionScope, enabled) { booleanArrayOf(true) }
@@ -268,8 +272,13 @@ public fun HarnessMenu(
         if (onContentApplied != null) SideEffect { onContentApplied() }
         val focus = remember { FocusRequester() }
         val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
-        LaunchedEffect(model) {
-            activeKey = model.selectable(activeKey)?.key ?: model.navigate(null, HarnessNavigation.First)
+        val hasSubmenus = remember(model) { model.entries.any { it is HarnessMenuEntry.Item && it.children.isNotEmpty() } }
+        var hoveredKey by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(expanded, model) {
+            submenuKey = null
+            hoveredKey = null
+            activeKey = model.topLevelSelectable(activeKey)?.takeIf { it.children.isEmpty() }?.key
+                ?: model.navigate(null, HarnessNavigation.First)
             if (activeKey == null && isHeaderInputFocused == null) focus.requestFocus()
         }
         Column(
@@ -286,17 +295,38 @@ public fun HarnessMenu(
                     }
                     val activate = event.key == Key.Enter || event.key == Key.NumPadEnter ||
                         (event.key == Key.Spacebar && !editingHeader)
+                    val openChild = event.key == Key.DirectionRight
+                    val closeChild = event.key == Key.DirectionLeft && submenuKey != null
                     val dismiss = event.key == Key.Escape || event.key == Key.Tab
-                    if (direction == null && !activate && !dismiss) false
+                    if (direction == null && !activate && !dismiss && !openChild && !closeChild) false
                     else {
                         if (event.type == KeyEventType.KeyDown) {
                             if (direction != null) {
-                                activeKey = model.navigate(activeKey, direction)
+                                hoveredKey = null
+                                activeKey = if (submenuKey != null) {
+                                    val children = model.selectable(submenuKey)?.children.orEmpty()
+                                    navigateHarnessKeys(children.filter { it.interactive }.map { it.key }, activeKey, direction)
+                                } else model.navigate(activeKey, direction)
                                 // A searchable menu focuses rows only on explicit navigation, not on filtering.
                                 if (isHeaderInputFocused != null) activeKey?.let { rowFocusRequesters[it]?.requestFocus() }
                             }
-                            if (activate) activeKey?.let { select(it, popupAlive) }
-                            if (dismiss) onExpandedChange(false)
+                            if (activate || openChild) activeKey?.let { key ->
+                                val item = model.selectable(key)
+                                if (item?.children?.isNotEmpty() == true) {
+                                    hoveredKey = null
+                                    submenuKey = key
+                                    activeKey = item.children.firstOrNull { it.interactive }?.key ?: key
+                                } else if (activate) select(key, popupAlive)
+                            }
+                            if (closeChild) {
+                                hoveredKey = null
+                                activeKey = submenuKey
+                                submenuKey = null
+                            }
+                            if (dismiss) {
+                                submenuKey = null
+                                onExpandedChange(false)
+                            }
                         }
                         true
                     }
@@ -323,13 +353,36 @@ public fun HarnessMenu(
                                 onDispose { rowFocusRequesters.remove(key) }
                             }
                         }
+                        Box {
                         HarnessActionSurface(
-                            label = entry.text, onClick = { select(key, popupAlive) },
+                            label = entry.text, onClick = {
+                                if (entry.children.isNotEmpty()) {
+                                    activeKey = key
+                                    submenuKey = key
+                                } else select(key, popupAlive)
+                            },
                             modifier = Modifier.fillMaxWidth()
                                 .then(if (wrapLabels) Modifier.heightIn(min = itemHeight) else Modifier.height(itemHeight))
+                                .then(if (onItemHover == null && !hasSubmenus) Modifier else Modifier.pointerInput(key, entry.interactive, onItemHover, entry.children) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            if (awaitPointerEvent().type == PointerEventType.Enter) {
+                                                if (entry.interactive) {
+                                                    hoveredKey = key
+                                                    onItemHover?.invoke(key)
+                                                    submenuKey = key.takeIf { entry.children.isNotEmpty() }
+                                                } else {
+                                                    hoveredKey = null
+                                                    submenuKey = null
+                                                }
+                                            }
+                                        }
+                                    }
+                                })
                                 .focusRequester(itemFocus),
                             state = HarnessButtonState(entry.enabled, entry.selected, entry.state),
-                            variant = HarnessButtonVariant.Ghost, tag = entry.testTag, highlighted = activeKey == key,
+                            variant = HarnessButtonVariant.Ghost, tag = entry.testTag,
+                            highlighted = activeKey == key || hoveredKey == key || submenuKey == key,
                         ) { color ->
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Spacing.Two,
@@ -342,7 +395,42 @@ public fun HarnessMenu(
                                 HarnessText(entry.text, Modifier.weight(1f), color = if (entry.destructive && entry.enabled) HarnessTokens.Colors.Danger else color,
                                     maxLines = if (wrapLabels) Int.MAX_VALUE else 1)
                                 entry.shortcut?.let { HarnessText(it, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                if (entry.children.isNotEmpty()) HarnessText("›", color = color)
                             }
+                        }
+                        if (submenuKey == key && entry.children.isNotEmpty()) {
+                            val provider = remember { object : PopupPositionProvider {
+                                override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize,
+                                    layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
+                                    harnessPopoverPosition(anchorBounds, windowSize, popupContentSize,
+                                        side = HarnessPopoverSide.End, sideOffset = 0, layoutDirection = layoutDirection)
+                            } }
+                            val childEntries = entry.children.map { child ->
+                                HarnessContextMenuEntry.Item(id = child.key, label = child.text, enabled = child.interactive,
+                                    children = child.children.map { HarnessContextMenuEntry.Item(
+                                        id = it.key, label = it.text, enabled = it.interactive, selected = it.selected,
+                                        testTag = it.testTag, back = it.back,
+                                    ) }, selected = child.selected, testTag = child.testTag, back = child.back)
+                            }
+                            Popup(provider, onDismissRequest = { submenuKey = null }, properties = PopupProperties(focusable = false)) {
+                                HarnessMenuCard(
+                                    childEntries,
+                                    onAction = { childKey ->
+                                        submenuKey = null
+                                        select(childKey, popupAlive)
+                                    },
+                                    onDismissRequest = {
+                                        submenuKey = null
+                                        onExpandedChange(false)
+                                    },
+                                    compact = true,
+                                    menuTestTag = entry.childrenTestTag ?: "context-menu-card",
+                                    activeId = activeKey?.takeIf { id -> entry.children.any { it.key == id } },
+                                    onHoverItem = { childKey -> activeKey = childKey },
+                                    requestInitialFocus = false,
+                                )
+                            }
+                        }
                         }
                     }
                 }

@@ -498,29 +498,59 @@ class GitSettingsRouteInteractionTest {
 
             val source = onNodeWithTag("git-changes-source")
             val sourceMenu = onNodeWithTag("git-changes-source-menu")
+            val workingTreeEntry = onNodeWithTag("git-changes-source-workingtree")
             val branchEntry = onNodeWithTag("git-changes-source-branch")
             val branchMenu = onNodeWithTag("git-changes-branch-menu")
             val branch = onNodeWithTag("git-changes-branch-refs-heads-feature-test")
 
             source.performClick()
-            branchEntry.assertIsEnabled().assertTextEquals("分支").performClick()
-            sourceMenu.assertDoesNotExist()
+            branchEntry.assertIsEnabled().assertTextContains("分支")
+                .performMouseInput { moveTo(center) }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("git-changes-branch-menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() &&
+                    onAllNodesWithTag("git-changes-source-menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
             branchMenu.assertExists()
-            onNodeWithTag("git-changes-branch-back").performClick()
-            branchMenu.assertDoesNotExist()
             sourceMenu.assertExists()
 
+            // Hovering a sibling entry closes the cascading branch submenu while keeping the parent menu open.
+            workingTreeEntry.performMouseInput { moveTo(center) }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("git-changes-branch-menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+            }
+            sourceMenu.assertExists()
+
+            // Hovering and clicking the branch row keeps the cascading submenu open.
+            branchEntry.performMouseInput { moveTo(center) }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("git-changes-branch-menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
             branchEntry.performClick()
-            branchMenu.assertExists().performKeyInput { keyDown(Key.Escape); keyUp(Key.Escape) }
+            branchMenu.assertExists()
+            sourceMenu.assertExists()
+
+            branchMenu.performKeyInput { keyDown(Key.Escape); keyUp(Key.Escape) }
             branchMenu.assertDoesNotExist()
             sourceMenu.assertDoesNotExist()
             assertTrue(f.reads.diffReads.none { it.second.source == GitDiffSource.BaseBranch })
 
+            // Reopening starts cleanly at the top-level menu; keyboard enters, exits with Left, re-enters with Right,
+            // and selects the full Git ref without clicking.
             source.performClick()
+            sourceMenu.performKeyInput {
+                repeat(2) { keyDown(Key.DirectionDown); keyUp(Key.DirectionDown) }
+                keyDown(Key.Enter); keyUp(Key.Enter)
+            }
+            branchMenu.assertExists()
             sourceMenu.assertExists()
+            sourceMenu.performKeyInput { keyDown(Key.DirectionLeft); keyUp(Key.DirectionLeft) }
             branchMenu.assertDoesNotExist()
-            branchEntry.performClick()
-            branch.assertExists().performClick()
+            sourceMenu.assertExists()
+            sourceMenu.performKeyInput {
+                keyDown(Key.DirectionRight); keyUp(Key.DirectionRight)
+                repeat(3) { keyDown(Key.DirectionDown); keyUp(Key.DirectionDown) }
+                keyDown(Key.Enter); keyUp(Key.Enter)
+            }
             waitUntil(timeoutMillis = 10_000) {
                 f.reads.diffReads.any { (_, request) ->
                     request.source == GitDiffSource.BaseBranch && request.baseRef == branchRef
@@ -530,6 +560,24 @@ class GitSettingsRouteInteractionTest {
             assertTrue(f.reads.diffReads.last().second.hideWhitespace, f.reads.diffReads.toString())
             onNodeWithTag("git-changes-source").assertTextContains("feature-test")
             assertTrue(f.reads.diffReads.none { it.second.source == GitDiffSource.BaseBranch && it.second.baseRef != branchRef })
+
+            // Switching back to WorkingTree clears baseRef and preserves review options.
+            val readsBeforeReturn = f.reads.diffReads.size
+            source.performClick()
+            branchEntry.performMouseInput { moveTo(center) }
+            waitUntil(timeoutMillis = 5_000) {
+                onAllNodesWithTag("git-changes-branch-menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
+            branch.assertExists().assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "已选择"))
+            workingTreeEntry.performClick()
+            waitUntil(timeoutMillis = 10_000) {
+                f.reads.diffReads.size > readsBeforeReturn &&
+                    f.reads.diffReads.last().second.source == GitDiffSource.WorkingTree &&
+                    f.reads.diffReads.last().second.baseRef == null
+            }
+            assertTrue(f.reads.diffReads.last().second.loadFullFiles, f.reads.diffReads.toString())
+            assertTrue(f.reads.diffReads.last().second.hideWhitespace, f.reads.diffReads.toString())
+            onNodeWithTag("git-changes-source").assertTextContains("未提交")
 
         }
     }
@@ -639,11 +687,19 @@ class GitSettingsRouteInteractionTest {
                     output.writeBytes(requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes)
                 }
             }
-            if (System.getenv("HARNESS_CHANGES_MENU_SOURCE_PNG") != null) {
+            if (System.getenv("HARNESS_CHANGES_MENU_SOURCE_PNG") != null ||
+                System.getenv("HARNESS_CHANGES_MENU_BRANCH_PNG") != null) {
                 onNodeWithTag("git-changes-source").performClick()
                 onNodeWithTag("git-changes-source-workingtree").assertIsSelected()
                 assertEquals(28.5f, onNodeWithTag("git-changes-source-workingtree").fetchSemanticsNode().boundsInRoot.height, 0.5f)
                 captureMenu("HARNESS_CHANGES_MENU_SOURCE_PNG", "git-changes-source-menu", expectedWidth = 202)
+                if (System.getenv("HARNESS_CHANGES_MENU_BRANCH_PNG") != null) {
+                    onNodeWithTag("git-changes-source-branch").performMouseInput { moveTo(center) }
+                    waitUntil(timeoutMillis = 5_000) {
+                        onAllNodesWithTag("git-changes-branch-menu").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+                    }
+                    captureMenu("HARNESS_CHANGES_MENU_BRANCH_PNG", "git-changes-branch-menu")
+                }
                 onNodeWithTag("git-changes-source").performClick()
             }
             onNodeWithTag("git-diff-options").performClick()

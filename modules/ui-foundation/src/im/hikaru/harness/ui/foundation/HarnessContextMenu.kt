@@ -36,6 +36,9 @@ public sealed interface HarnessContextMenuEntry {
         val enabled: Boolean = true,
         val destructive: Boolean = false,
         val children: List<HarnessContextMenuEntry> = emptyList(),
+        val selected: Boolean = false,
+        val testTag: String = "context-menu-$id",
+        val back: Boolean = false,
     ) : HarnessContextMenuEntry
 }
 
@@ -90,17 +93,21 @@ public fun HarnessMenuCard(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    menuTestTag: String = "context-menu-card",
+    activeId: String? = null,
+    onHoverItem: ((String) -> Unit)? = null,
+    requestInitialFocus: Boolean = true,
 ) {
     var active by remember(entries) { mutableStateOf(-1) }
     var submenu by remember(entries) { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     fun activate(item: HarnessContextMenuEntry.Item) {
         if (!item.enabled) return
-        if (item.children.isNotEmpty()) submenu = item.id else onAction(item.id)
+        if (item.children.isNotEmpty()) submenu = item.id else if (item.back) onDismissRequest() else onAction(item.id)
     }
     val parentRouter = LocalMenuKeyRouter.current
     val childRouter = remember { MenuKeyRouter() }
-    LaunchedEffect(Unit) { if (parentRouter == null) focus.requestFocus() }
+    LaunchedEffect(Unit) { if (requestInitialFocus && parentRouter == null) focus.requestFocus() }
     val cardSize = if (compact) Modifier.widthIn(min = 148.dp, max = 264.dp).width(IntrinsicSize.Max)
         else Modifier.width(264.dp)
     val handleKey: (KeyEvent) -> Boolean = { event ->
@@ -128,25 +135,31 @@ public fun HarnessMenuCard(
     }
     SideEffect { parentRouter?.handler = handleKey }
     DisposableEffect(parentRouter) { onDispose { parentRouter?.handler = null } }
-    Surface(modifier.then(cardSize).semantics { testTag = "context-menu-card" }
+    Surface(modifier.then(cardSize).semantics { testTag = menuTestTag }
         .focusRequester(focus).onPreviewKeyEvent(handleKey).focusable(), shape = RoundedCornerShape(8.dp),
         color = HarnessTokens.Colors.Surface,
         border = BorderStroke(0.5.dp, HarnessTokens.Colors.Text.copy(alpha = 0.12f)), shadowElevation = 12.dp,
     ) {
-        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+            .padding(vertical = if (compact) 4.dp else 8.dp)) {
+            val showLeadingSlot = !compact || entries.any {
+                it is HarnessContextMenuEntry.Item && (it.icon != null || it.selected)
+            }
             entries.forEachIndexed { index, entry ->
                 when (entry) {
                     HarnessContextMenuEntry.Divider -> HorizontalDivider(Modifier.padding(vertical = 8.dp),
                         thickness = 0.5.dp, color = HarnessTokens.Colors.BorderSubtle)
                     is HarnessContextMenuEntry.Item -> Box {
-                        Surface(color = if (active == index) HarnessTokens.Colors.SurfaceSelected else HarnessTokens.Colors.Surface,
+                        val highlighted = if (activeId != null) entry.id == activeId else active == index
+                        Surface(color = if (highlighted) HarnessTokens.Colors.SurfaceSelected else HarnessTokens.Colors.Surface,
                             shape = RectangleShape) {
                             Row(Modifier.fillMaxWidth().heightIn(min = 28.dp)
-                                .pointerInput(index, entry) {
+                                .pointerInput(index, entry, onHoverItem) {
                                     awaitPointerEventScope {
                                         while (true) {
                                             if (awaitPointerEvent().type == PointerEventType.Enter) {
                                                 active = index
+                                                if (entry.enabled) onHoverItem?.invoke(entry.id)
                                                 submenu = entry.id.takeIf { entry.enabled && entry.children.isNotEmpty() }
                                             }
                                         }
@@ -154,18 +167,26 @@ public fun HarnessMenuCard(
                                 }
                                 .clickable(enabled = entry.enabled, role = Role.Button) { active = index; activate(entry) }
                                 .semantics {
-                                    testTag = "context-menu-${entry.id}"
-                                    if (entry.children.isNotEmpty()) stateDescription = if (submenu == entry.id) "已展开" else "有子菜单"
-                                }.padding(horizontal = 20.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    testTag = entry.testTag
+                                    if (entry.selected) stateDescription = "已选择"
+                                    if (entry.children.isNotEmpty() && !entry.selected) stateDescription = if (submenu == entry.id) "已展开" else "有子菜单"
+                                }.padding(horizontal = if (compact) 10.dp else 20.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)) {
                                 val color = when {
                                     !entry.enabled -> HarnessTokens.Colors.TextDisabled
                                     entry.destructive -> HarnessTokens.Colors.Danger
                                     else -> HarnessTokens.Colors.Text
                                 }
-                                Box(Modifier.size(16.dp)) { entry.icon?.let { HarnessIcon(it, tint = color, size = 16.dp, strokeRatio = 0.065f) } }
+                                if (showLeadingSlot) {
+                                    Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                                        entry.icon?.let { HarnessIcon(it, tint = color, size = 16.dp, strokeRatio = 0.065f) }
+                                            ?: if (entry.selected) HarnessText("✓", color = color, style = MaterialTheme.typography.bodySmall) else Unit
+                                    }
+                                }
                                 HarnessText(entry.label, Modifier.weight(1f), color = color,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp))
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                    maxLines = 1)
                                 if (entry.children.isNotEmpty()) HarnessIcon(HarnessIconName.ChevronRight,
                                     tint = HarnessTokens.Colors.TextMuted, size = 14.dp)
                                 else entry.shortcut?.let { HarnessText(it, color = HarnessTokens.Colors.TextMuted,

@@ -87,8 +87,13 @@ public fun GitChangesPanel(
     ) else state
     val reviewCanStage = state.canStage && !(workspace && panelState.reviewDiffRequest.source == GitDiffSource.BaseBranch)
     val readyDiff = (panelState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value
-        ?.takeIf { it.request.source == filter.diffSource ||
-            (workspace && it.request.source == GitDiffSource.BaseBranch && !it.request.baseRef.isNullOrBlank()) }
+        ?.takeIf {
+            if (workspace) {
+                it.request.source == panelState.reviewDiffRequest.source &&
+                    it.request.baseRef == panelState.reviewDiffRequest.baseRef &&
+                    (it.request.source != GitDiffSource.BaseBranch || !it.request.baseRef.isNullOrBlank())
+            } else it.request.source == filter.diffSource
+        }
     val document = if (readyDiff != null) remember(readyDiff.patch) { parseGitDiff(readyDiff.patch) } else null
     var selectedPath by remember(filter, readyDiff?.patch) { mutableStateOf<String?>(null) }
     var pendingRevealPath by remember(filter, readyDiff?.patch) { mutableStateOf<String?>(null) }
@@ -113,17 +118,22 @@ public fun GitChangesPanel(
             }
         }
         val statusContent = gitChangesContent(state)
-        val content = if (workspace && panelState.reviewDiffRequest.source == GitDiffSource.BaseBranch && document != null) {
-            GitChangesContent.Changes(document.files.map { file ->
-                val status = when (file.status) {
-                    GitDiffFileStatus.Added -> 'A'
-                    GitDiffFileStatus.Deleted -> 'D'
-                    GitDiffFileStatus.Renamed -> 'R'
-                    GitDiffFileStatus.Copied -> 'C'
-                    GitDiffFileStatus.Modified -> 'M'
-                }
-                GitChange(file.path, indexStatus = ' ', worktreeStatus = status)
-            })
+        val content = if (workspace && panelState.reviewDiffRequest.source == GitDiffSource.BaseBranch) {
+            when (val reviewDiff = panelState.reviewDiff) {
+                is GitRead.Ready -> if (document != null) GitChangesContent.Changes(document.files.map { file ->
+                    val status = when (file.status) {
+                        GitDiffFileStatus.Added -> 'A'
+                        GitDiffFileStatus.Deleted -> 'D'
+                        GitDiffFileStatus.Renamed -> 'R'
+                        GitDiffFileStatus.Copied -> 'C'
+                        GitDiffFileStatus.Modified -> 'M'
+                    }
+                    GitChange(file.path, indexStatus = ' ', worktreeStatus = status)
+                }) else statusContent
+                GitRead.Loading -> GitChangesContent.Loading
+                is GitRead.Failed -> GitChangesContent.Failed(reviewDiff.failure.message)
+                else -> statusContent
+            }
         } else statusContent
         if (!workspace || content !is GitChangesContent.Changes || document == null) Header()
         when (content) {
@@ -414,8 +424,6 @@ private fun ReviewSourceDropdown(
     val branches = (state.branches as? GitRead.Ready<List<GitBranch>>)?.value.orEmpty()
     val selectedBranch = branches.firstOrNull { it.ref == request.baseRef }
     var expanded by remember(selected, request.baseRef) { mutableStateOf(false) }
-    var branchesExpanded by remember(selected, request.baseRef, branches) { mutableStateOf(false) }
-    var branchMenuOpen by remember(selected, request.baseRef, branches) { mutableStateOf(false) }
     val options = listOf(GitDiffSource.WorkingTree, GitDiffSource.Index)
     val branchEntry = when (state.branches) {
         GitRead.Unselected, GitRead.Loading -> "正在加载分支…"
@@ -441,6 +449,13 @@ private fun ReviewSourceDropdown(
                 enabled = state.branches is GitRead.Ready && branches.isNotEmpty(),
                 selected = selected == GitDiffSource.BaseBranch,
                 testTag = "git-changes-source-branch",
+                childrenTestTag = "git-changes-branch-menu",
+                children = branches.map { branch -> HarnessMenuEntry.Item(
+                    key = branch.ref,
+                    text = gitRefLabel(branch.ref) + if (branch.current) "（当前）" else "",
+                    selected = request.source == GitDiffSource.BaseBranch && request.baseRef == branch.ref,
+                    testTag = "git-changes-branch-" + branch.ref.replace(Regex("[^A-Za-z0-9_-]"), "-"),
+                ) },
             ))
         }
     }
@@ -471,48 +486,14 @@ private fun ReviewSourceDropdown(
         } else HarnessButton(text, toggle, testTag = "git-changes-source",
             variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact)
     }
-    if (branchesExpanded) HarnessMenu(
-        expanded = branchMenuOpen,
-        entries = listOf(HarnessMenuEntry.Item(
-            key = "back",
-            text = "返回来源",
-            testTag = "git-changes-branch-back",
-        )) + branches.map { branch -> HarnessMenuEntry.Item(
-            key = branch.ref,
-            text = gitRefLabel(branch.ref) + if (branch.current) "（当前）" else "",
-            selected = request.source == GitDiffSource.BaseBranch && request.baseRef == branch.ref,
-            testTag = "git-changes-branch-" + branch.ref.replace(Regex("[^A-Za-z0-9_-]"), "-"),
-        ) },
-        // Keep this menu composed when it closes: HarnessMenu dispatches selections after dismissal.
-        onExpandedChange = { branchMenuOpen = it },
-        onSelect = { ref ->
-            branchesExpanded = false
-            if (ref == "back") expanded = true
-            else branches.firstOrNull { it.ref == ref }?.let { onSelectBaseBranch(it.ref) }
-        },
-        popupModifier = Modifier.testTag("git-changes-branch-menu"),
-        popupWidth = 202.dp,
-        itemHeight = 28.5.dp,
-        anchor = { toggle ->
-            SourceAnchor {
-                if (branchMenuOpen) toggle()
-                else {
-                    branchesExpanded = false
-                    expanded = true
-                }
-            }
-        },
-    ) else HarnessMenu(
+    HarnessMenu(
         expanded = expanded,
         entries = menuItems,
         onExpandedChange = { expanded = it },
         onSelect = { key ->
-            when {
-                key == "base-branch" && branches.isNotEmpty() -> {
-                    branchMenuOpen = true
-                    branchesExpanded = true
-                }
-                else -> options.firstOrNull { it.name == key }?.let(onSelect)
+            if (key != "base-branch") {
+                branches.firstOrNull { it.ref == key }?.let { onSelectBaseBranch(it.ref) }
+                    ?: options.firstOrNull { it.name == key }?.let(onSelect)
             }
         },
         popupModifier = Modifier.testTag("git-changes-source-menu"),
