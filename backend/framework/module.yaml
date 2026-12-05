@@ -65,7 +65,7 @@ dependencies:
   - org.lionsoul:ip2region:2.7.0
   - com.fasterxml.jackson.core:jackson-annotations:2.21
   - org.jsoup:jsoup:1.18.3
-  - com.google.guava:guava:33.4.8-jre
+  - com.google.guava:guava:33.6.0-jre
   - com.github.xiaoymin:knife4j-openapi3-jakarta-spring-boot-starter:4.5.0
   - org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3
   - org.apache.skywalking:apm-toolkit-trace:9.4.0
