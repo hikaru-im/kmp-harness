@@ -1400,9 +1400,27 @@ public fun HarnessApp(
                 if (dockState.repository !is GitRead.Ready || !currentThreadGit()) return@LaunchedEffect
                 if (workspaceReview) {
                     val loaded = (gitState.workspaceReviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request
-                    if (loaded != gitState.workspaceReviewDiffRequest) git.refreshWorkspaceReviewDiff()
-                } else if ((gitState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request?.source !=
-                    gitState.changeFilter.diffSource) git.refreshReviewDiff()
+                    if (gitState.workspaceReviewDiff !is GitRead.Loading && loaded != gitState.workspaceReviewDiffRequest) {
+                        git.refreshWorkspaceReviewDiff()
+                    }
+                } else if (gitState.reviewDiff !is GitRead.Loading &&
+                    (gitState.reviewDiff as? GitRead.Ready<GitDiffSnapshot>)?.value?.request?.source !=
+                    gitState.changeFilter.diffSource) {
+                    git.refreshReviewDiff()
+                }
+            }
+            LaunchedEffect(git, gitRevealPath, dockState.status, workspaceReview) {
+                val target = gitRevealPath ?: return@LaunchedEffect
+                if (!currentThreadGit()) return@LaunchedEffect
+                val status = (dockState.status as? GitRead.Ready<GitStatusSnapshot>)?.value ?: return@LaunchedEffect
+                val filter = dockState.changeFilter
+                val other = if (filter == GitChangeFilter.Unstaged) GitChangeFilter.Staged else GitChangeFilter.Unstaged
+                if (filter.filter(status.changes).none { it.path == target } &&
+                    other.filter(status.changes).any { it.path == target }) {
+                    git.selectChangeFilter(other)
+                    if (workspaceReview) git.selectWorkspaceReviewSource(other.diffSource)
+                    else git.selectReviewSource(other.diffSource)
+                }
             }
             GitChangesPanel(
                 state = dockState,
@@ -1575,8 +1593,10 @@ public fun HarnessApp(
                             val status = (git.state.value.status as? GitRead.Ready<GitStatusSnapshot>)?.value
                             val filter = git.state.value.changeFilter
                             val other = if (filter == GitChangeFilter.Unstaged) GitChangeFilter.Staged else GitChangeFilter.Unstaged
-                            if (status != null && filter.filter(status.changes).none { it.path == relative } &&
-                                other.filter(status.changes).any { it.path == relative }) git.selectChangeFilter(other)
+                            val targetFilter = if (status != null && filter.filter(status.changes).none { it.path == relative } &&
+                                other.filter(status.changes).any { it.path == relative }) other else filter
+                            git.selectChangeFilter(targetFilter)
+                            git.selectWorkspaceReviewSource(targetFilter.diffSource)
                             gitRevealPath = relative
                             openWorkspaceChanges?.invoke()
                         }

@@ -263,7 +263,10 @@ class GitSettingsRouteInteractionTest {
             onNodeWithTag("new-tab-tool-changes").assertIsDisplayed()
             assertEquals(PageId.Thread("source"), tabs.conversationPage)
 
-            // Exercise real renderer options on a second synthetic document after the baseline capture.
+            // Reopen Changes to exercise real renderer options on a second synthetic document after the baseline capture.
+            clickGitNode(onNodeWithTag("new-tab-tool-changes"))
+            onNodeWithTag("harness-tab-changes").assertIsDisplayed().assertIsSelected()
+            waitUntil { onAllNodesWithTag("git-changes-refresh").fetchSemanticsNodes().isNotEmpty() }
             f.reads.changes = listOf(GitChange("README.md", indexStatus = ' ', worktreeStatus = 'M'))
             f.reads.patch = """
                 diff --git a/README.md b/README.md
@@ -963,7 +966,14 @@ class GitSettingsRouteInteractionTest {
         val relative = "src/relative.kt"
         val traversal = "$root/../outside.kt"
         val outside = "${GitWorktreesPageFixture.longRoot}/outside.kt"
-        val patch = "diff --git a/src/allowed.kt b/src/allowed.kt\\n--- a/src/allowed.kt\\n+++ b/src/allowed.kt\\n@@ -1 +1 @@\\n-old\\n+new\\n"
+        val patch = """
+            diff --git a/src/allowed.kt b/src/allowed.kt
+            --- a/src/allowed.kt
+            +++ b/src/allowed.kt
+            @@ -1 +1 @@
+            -old
+            +new
+        """.trimIndent()
         f.sessionHistory["source"] = listOf(Message(
             id = "assistant-source", role = MessageRole.ASSISTANT,
             content = listOf(
@@ -1000,11 +1010,12 @@ class GitSettingsRouteInteractionTest {
             onNodeWithTag("harness-tab-changes").assertIsDisplayed().assertIsSelected()
             assertEquals(HarnessChangesPage.id, tabs.activeId)
             assertEquals(PageId.Changes, tabs.activeTab?.page)
+            waitUntil { onAllNodesWithTag("git-diff-file-title", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             val revealedTitle = onNodeWithTag("git-diff-file-title", useUnmergedTree = true)
                 .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
             assertTrue(revealedTitle.contains("src/allowed.kt"), "the workspace Changes tab must reveal the authorized file: $revealedTitle")
-            assertTrue(f.reads.diffReads.any { it.first.root == root },
-                "the authorized reveal must read the selected file through this thread's repository")
+            assertTrue(f.reads.diffReads.any { it.first.root == root && it.second.source == GitDiffSource.Index },
+                "the authorized reveal must read the selected staged file through this thread's repository")
 
             runOnIdle { tabs.selectConversation(PageId.Thread("second")) }
             waitUntil { f.reads.discoveries.any { it.second == GitWorktreesPageFixture.longRoot } }
