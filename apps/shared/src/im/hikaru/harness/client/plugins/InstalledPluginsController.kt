@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 public class InstalledPluginsController(
     private val coroutineScope: CoroutineScope,
     private val repository: InstalledPluginRepository = UnavailablePluginRepository,
+    private val marketplaceRepository: PluginMarketplaceRepository = UnavailablePluginMarketplaceRepository,
 ) {
     private val mutableState = MutableStateFlow(InstalledPluginsState())
     public val state: StateFlow<InstalledPluginsState> = mutableState.asStateFlow()
@@ -36,7 +37,8 @@ public class InstalledPluginsController(
         } else {
             InstalledPluginsState(scope = scope, hasReadAdapter = repository.canRead,
                 hasManagementAdapter = management?.canManage == true, mutationBusy = mutationBusy,
-                hasLocalUpdateAdapter = management?.canUpdateLocal == true)
+                hasLocalUpdateAdapter = management?.canUpdateLocal == true,
+                hasMarketplaceAdapter = marketplaceRepository.canReadCatalog)
         }
         if (scope != null) load()
     }
@@ -68,9 +70,9 @@ public class InstalledPluginsController(
             is InstalledPluginsAction.SetEnabled -> setEnabled(action.id, action.enabled)
             is InstalledPluginsAction.UpdateLocal -> updateLocal(action.id)
             is InstalledPluginsAction.RequestRemove -> {
-                val detail = (state.value.detail as? PluginLoadState.Success)?.value
-                if (!closed && state.value.canManageDetail && detail?.plugin?.id == action.id) {
-                    mutableState.value = state.value.copy(removeConfirmation = detail.plugin, registrationDirectory = null)
+                val target = resolveManagedPlugin(state.value, action.id)
+                if (!closed && target != null) {
+                    mutableState.value = state.value.copy(removeConfirmation = target, registrationDirectory = null)
                 }
             }
             InstalledPluginsAction.RemoveRegistration -> removeRegistration()
@@ -100,7 +102,9 @@ public class InstalledPluginsController(
             return
         }
         mutableState.value = mutableState.value.copy(list = PluginLoadState.Loading, searchQuery = "",
-            revision = if (canManage) PluginLoadState.Loading else PluginLoadState.NotLoaded)
+            revision = if (canManage) PluginLoadState.Loading else PluginLoadState.NotLoaded,
+            hasMarketplaceAdapter = marketplaceRepository.canReadCatalog,
+            catalog = if (marketplaceRepository.canReadCatalog) PluginLoadState.Loading else PluginLoadState.NotLoaded)
         listJob = coroutineScope.launch {
             val result = readSafely { repository.listInstalled(scope) }
             fun current(): Boolean = !closed && epoch == fenceEpoch && listRequest == request && state.value.scope == scope
@@ -108,10 +112,15 @@ public class InstalledPluginsController(
             val revision = if (result is PluginResult.Success && management?.canManage == true) {
                 readSafely { management.readRevision(scope) }.asLoadState()
             } else PluginLoadState.NotLoaded
+            val catalog = if (marketplaceRepository.canReadCatalog) {
+                readSafely { marketplaceRepository.listCatalog(scope) }.asLoadState()
+            } else PluginLoadState.NotLoaded
             if (current()) {
                 mutableState.value = mutableState.value.copy(list = result.asLoadState(), revision = revision,
                     hasManagementAdapter = management?.canManage == true,
-                    hasLocalUpdateAdapter = management?.canUpdateLocal == true)
+                    hasLocalUpdateAdapter = management?.canUpdateLocal == true,
+                    hasMarketplaceAdapter = marketplaceRepository.canReadCatalog,
+                    catalog = catalog)
             }
         }
     }
@@ -182,8 +191,8 @@ public class InstalledPluginsController(
 
     private fun setEnabled(id: PluginId, enabled: Boolean) {
         val current = state.value
-        val plugin = (current.detail as? PluginLoadState.Success)?.value?.plugin ?: return
-        if (!current.canManageDetail || plugin.id != id || plugin.enabled == PluginEnabledState.Unknown ||
+        val plugin = resolveManagedPlugin(current, id) ?: return
+        if (plugin.enabled == PluginEnabledState.Unknown ||
             (plugin.enabled == PluginEnabledState.Enabled) == enabled) return
         mutate(if (enabled) "已启用；Skills 将用于下一次 Agent 请求。" else "已停用；下一次 Agent 请求将不再使用这些 Skills。") { adapter, scope, revision ->
             adapter.setEnabled(scope, id, enabled, revision)
@@ -202,10 +211,20 @@ public class InstalledPluginsController(
     private fun removeRegistration() {
         val current = state.value
         val plugin = current.removeConfirmation ?: return
-        if (!current.canManageDetail || current.selectedId != plugin.id) return
+        if (resolveManagedPlugin(current, plugin.id)?.id != plugin.id) return
         mutate("已移除登记；源目录和源文件均已保留。", removedId = plugin.id) { adapter, scope, revision ->
             adapter.removeRegistration(scope, plugin.id, revision)
         }
+    }
+
+    private fun resolveManagedPlugin(current: InstalledPluginsState, id: PluginId): InstalledPlugin? {
+        if (current.selectedId != null) {
+            val detail = (current.detail as? PluginLoadState.Success)?.value?.plugin ?: return null
+            return detail.takeIf { current.canManageDetail && it.id == id }
+        }
+        if (!current.canManage) return null
+        val loaded = (current.list as? PluginLoadState.Success)?.value ?: return null
+        return loaded.firstOrNull { it.id == id }
     }
 
     /** Freeze all write inputs. Only an explicit refresh can unlock a failed mutation. */

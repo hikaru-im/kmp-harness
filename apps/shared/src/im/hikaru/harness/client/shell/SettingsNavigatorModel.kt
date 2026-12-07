@@ -42,7 +42,7 @@ public object SettingsNavigatorModel {
     public const val DefaultSlug: String = "general"
 
     public val groups: List<SettingsNavGroup> = listOf(
-        SettingsNavGroup("个人", listOf(
+        SettingsNavGroup("应用", listOf(
             SettingsNavItem("general", "常规", SettingsNavIcon.General),
             SettingsNavItem("appearance", "外观", SettingsNavIcon.Appearance),
             SettingsNavItem("models", "模型管理", SettingsPlaceholderGlyph(HarnessIconName.Settings)),
@@ -85,15 +85,13 @@ public fun settingsNavigatorGroups(state: SettingsNavigatorState): List<Settings
 }
 
 /** Compile-time routing for every visible Settings row. */
-public fun SettingsNavItem.toPageId(): PageId = when (slug) {
-    "plugins" -> PageId.Plugins
-    else -> PageId.Settings(settingsSectionForSlug(slug))
-}
+public fun SettingsNavItem.toPageId(): PageId = PageId.Settings(settingsSectionForSlug(slug))
 
 public fun settingsSectionForSlug(slug: String): SettingsSection = when (slug) {
     "general" -> SettingsSection.General
     "appearance" -> SettingsSection.Appearance
     "models" -> SettingsSection.Models
+    "plugins" -> SettingsSection.Plugins
     "connections" -> SettingsSection.Connections
     "keyboard-shortcuts" -> SettingsSection.Shortcuts
     "git" -> SettingsSection.Git

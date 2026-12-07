@@ -137,7 +137,9 @@ class GeneralSettingsInteractionTest {
         onNodeWithTag("settings-general-unavailable-default-permission").assertDoesNotExist()
         onNodeWithText("尚未接入 Host 权限配置").assertDoesNotExist()
         onNodeWithTag("settings-general-control-task-folder").performScrollTo().assertIsNotEnabled()
-        onNodeWithTag("settings-general-control-terminal-location-bottom").performScrollTo().assertIsNotEnabled()
+        onNodeWithTag("settings-general-row-bottom-panel").assertDoesNotExist()
+        onNodeWithTag("settings-general-row-terminal-location").assertDoesNotExist()
+        onNodeWithTag("settings-general-row-prompt-suggestions").assertDoesNotExist()
         onNodeWithTag("settings-general-control-plugins").performScrollTo().performClick()
         runOnIdle { assertEquals(1, opens) }
     }

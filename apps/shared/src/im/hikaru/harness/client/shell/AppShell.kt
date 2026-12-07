@@ -1597,17 +1597,49 @@ private fun SettingsNavigatorTitle() {
     }
 }
 
-/** `settings.search.*`: the visible search field the Settings capture shows under the title. */
+/** `settings.search.*`: Codex full-pill transparent outlined search field (`00-settings-landing.png`). */
 @Composable
 private fun SettingsNavigatorSearch(value: String, onValueChange: (String) -> Unit) {
-    HarnessSearchField(
-        value = value,
-        onValueChange = onValueChange,
-        placeholder = "搜索设置",
-        accessibilityLabel = "搜索设置",
-        modifier = Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Control.NavigatorPaddingX),
-        testTag = "settings-navigator-search",
-    )
+    val colors = HarnessTokens.Colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = HarnessTokens.Control.NavigatorPaddingX)
+            .height(34.dp)
+            .clip(CircleShape)
+            .border(1.dp, colors.Border, CircleShape)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HarnessIcon(HarnessIconName.Search, tint = colors.TextMuted, size = 14.dp)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(fontSize = HarnessTokens.Text.Sm, color = colors.Text),
+            cursorBrush = SolidColor(colors.Text),
+            modifier = Modifier
+                .weight(1f)
+                .semantics {
+                    testTag = "settings-navigator-search"
+                    contentDescription = "搜索"
+                },
+            decorationBox = { inner ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        HarnessText(
+                            "搜索",
+                            color = colors.TextMuted,
+                            style = TextStyle(fontSize = HarnessTokens.Text.Sm),
+                            maxLines = 1,
+                        )
+                    }
+                    inner()
+                }
+            },
+        )
+    }
 }
 
 /**

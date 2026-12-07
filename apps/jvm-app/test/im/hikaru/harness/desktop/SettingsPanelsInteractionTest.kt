@@ -47,10 +47,13 @@ class SettingsPanelsInteractionTest {
             onNodeWithTag("settings-content-$row").assertExists()
         }
 
-        // The plugins row leaves Settings for its own page; that page carries the same panel
-        // identity the Codex plugins-settings panel uses (SET-20).
+        // The plugins row renders SettingsPluginsPage inside Settings (SET-20), with a button to browse catalog.
         onNodeWithTag("settings-row-plugins").performClick()
+        onNodeWithTag("settings-row-plugins").assertIsSelected()
         onNodeWithTag("settings-panel-plugins-settings").assertExists()
+        onNodeWithTag("settings-content-plugins").assertExists()
+        onNodeWithTag("settings-plugins-page").assertExists()
+        onNodeWithTag("settings-plugins-browse").performClick()
         onNodeWithTag("installed-plugins-page").assertExists()
     }
 
@@ -63,10 +66,8 @@ class SettingsPanelsInteractionTest {
         }
 
         onNodeWithTag("settings-navigator-search").assertExists()
-        // SET-04 / D-09: Harness still says 搜索设置; the aligned Codex placeholder is 搜索. This
-        // assertion is the M0 baseline, not the M4 change.
-        onNodeWithText("搜索设置").assertExists()
-        onNodeWithTag("settings-navigator-search").assertContentDescriptionEquals("搜索设置")
+        onNodeWithText("搜索").assertExists()
+        onNodeWithTag("settings-navigator-search").assertContentDescriptionEquals("搜索")
 
         onNodeWithTag("settings-navigator-search").performTextInput("Git")
         onNodeWithTag("settings-row-git").assertExists()

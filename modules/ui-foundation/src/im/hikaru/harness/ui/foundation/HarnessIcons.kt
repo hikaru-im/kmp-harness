@@ -46,6 +46,7 @@ public enum class HarnessIconName {
     Refresh,
     Share,
     Copy,
+    Download,
     Warning,
     Check,
     Close,
@@ -58,10 +59,24 @@ public enum class HarnessIconName {
     Folder,
     /** Solid folder drawn when Projects is the selected rail destination. */
     FolderFilled,
+    /** Folder outline with an add-plus sign for picking/adding source directories. */
+    FolderAdd,
     /** Plug and cable, the artwork Codex uses for its Plugins rail destination. */
     Plug,
     /** Solid plug drawn when Plugins is the selected rail destination. */
     PlugFilled,
+    /** Isometric 3D cube, the exact 16-unit artwork Codex uses for Skills (`技能`). */
+    Skill,
+    /** Model Context Protocol diagonal waves/plug logo, transcribed from Codex's `添加 MCP 服务器` menu item. */
+    Mcp,
+    /** Calendar outline with two top binding posts and a centered checkmark (`scheduled-landing-calendar-cutout`). */
+    CalendarCheck,
+    /** Pause bars inside a circle, transcribed from Codex's scheduled task overflow menu `暂停` item. */
+    PauseCircle,
+    /** Play triangle inside a circle, transcribed from Codex's scheduled task overflow menu `继续` item. */
+    PlayCircle,
+    /** Chain link glyph, transcribed from Codex's scheduled task overflow menu `复制任务链接` item. */
+    Link,
     /**
      * Three vertical bars, the artwork Codex uses for its Library rail destination
      * ([sidebar-library-icon]). Codex ships no separate solid variant, so selection keeps this outline.
@@ -99,6 +114,10 @@ public enum class HarnessIconName {
      */
     ArrowLeft,
     ArrowRight,
+    /** Upward sort arrow (`arrow-up-md-light-16` on Codex's 16-unit grid); rotate 180° for descending. */
+    ArrowUp,
+    /** Filled circle with cut-out × (`xmark-circle-fill-regular-16`), used for Codex search clear buttons. */
+    CloseCircleFilled,
     /**
      * Rounded rectangle with a flush left panel divider, the live Codex 隐藏侧边栏 control
      * (16-unit grid, `fill-rule: evenodd`).
@@ -443,10 +462,46 @@ private fun DrawScope.drawHarnessIcon(
             drawPath(pathOf(min, 0.54f, 0.36f, 0.38f, 0.52f, 0.68f, 0.48f, 0.74f), color, style = stroke)
         }
         HarnessIconName.More -> listOf(0.28f, 0.5f, 0.72f).forEach { x -> drawCircle(color, min * 0.065f, Offset(min * x, center)) }
-        HarnessIconName.Refresh -> {
-            drawArc(color, 35f, 270f, false, topLeft = Offset(min * 0.2f, min * 0.2f), size = Size(min * 0.6f, min * 0.6f), style = stroke)
-            drawPath(pathOf(min, 0.68f, 0.22f, 0.78f, 0.22f, 0.78f, 0.34f), color, style = stroke)
-        }
+        // Codex `arrows-rotate` / refresh icon (16-unit grid, two opposing curved arrows).
+        HarnessIconName.Refresh -> drawPath(
+            artwork16(min).apply {
+                moveTo(14.0250f, 8.2250f)
+                cubicTo(14.3125f, 8.2625f, 14.5125f, 8.5250f, 14.4750f, 8.8125f)
+                cubicTo(14.0750f, 12.0375f, 11.3125f, 14.5250f, 7.9625f, 14.5250f)
+                cubicTo(6.1125f, 14.5250f, 4.4000f, 13.7500f, 3.1875f, 12.5125f)
+                lineTo(3.1875f, 14.0000f)
+                cubicTo(3.1875f, 14.2875f, 2.9625f, 14.5250f, 2.6625f, 14.5250f)
+                cubicTo(2.3750f, 14.5250f, 2.1375f, 14.2875f, 2.1375f, 14.0000f)
+                lineTo(2.1375f, 11.5000f)
+                cubicTo(2.1375f, 10.9250f, 2.6000f, 10.4750f, 3.1625f, 10.4750f)
+                lineTo(5.6625f, 10.4750f)
+                cubicTo(5.9625f, 10.4750f, 6.1875f, 10.7125f, 6.1875f, 11.0000f)
+                cubicTo(6.1875f, 11.2875f, 5.9625f, 11.5250f, 5.6625f, 11.5250f)
+                lineTo(3.7000f, 11.5250f)
+                cubicTo(4.7250f, 12.7125f, 6.2750f, 13.4750f, 7.9625f, 13.4750f)
+                cubicTo(10.7750f, 13.4750f, 13.1000f, 11.3750f, 13.4375f, 8.6750f)
+                cubicTo(13.4750f, 8.3875f, 13.7375f, 8.1875f, 14.0250f, 8.2250f)
+                close()
+                moveTo(13.3375f, 1.4750f)
+                cubicTo(13.6250f, 1.4750f, 13.8625f, 1.7125f, 13.8625f, 2.0000f)
+                lineTo(13.8625f, 4.5000f)
+                cubicTo(13.8625f, 5.0625f, 13.4000f, 5.5250f, 12.8375f, 5.5250f)
+                lineTo(10.3375f, 5.5250f)
+                cubicTo(10.0375f, 5.5250f, 9.8125f, 5.2875f, 9.8125f, 5.0000f)
+                cubicTo(9.8125f, 4.7125f, 10.0375f, 4.4750f, 10.3375f, 4.4750f)
+                lineTo(12.2875f, 4.4750f)
+                cubicTo(11.2750f, 3.2875f, 9.7250f, 2.5250f, 8.0375f, 2.5250f)
+                cubicTo(5.2250f, 2.5250f, 2.9000f, 4.6250f, 2.5625f, 7.3125f)
+                cubicTo(2.5250f, 7.6000f, 2.2625f, 7.8125f, 1.9750f, 7.7750f)
+                cubicTo(1.6875f, 7.7375f, 1.4875f, 7.4750f, 1.5250f, 7.1875f)
+                cubicTo(1.9250f, 3.9625f, 4.6875f, 1.4750f, 8.0375f, 1.4750f)
+                cubicTo(9.8875f, 1.4750f, 11.6000f, 2.2500f, 12.8125f, 3.4875f)
+                lineTo(12.8125f, 2.0000f)
+                cubicTo(12.8125f, 1.7125f, 13.0375f, 1.4750f, 13.3375f, 1.4750f)
+                close()
+            }.path,
+            color,
+        )
         HarnessIconName.Share -> {
             drawLine(color, Offset(min * 0.34f, min * 0.48f), Offset(min * 0.66f, min * 0.30f), stroke.width, StrokeCap.Round)
             drawLine(color, Offset(min * 0.34f, min * 0.52f), Offset(min * 0.66f, min * 0.70f), stroke.width, StrokeCap.Round)
@@ -467,7 +522,25 @@ private fun DrawScope.drawHarnessIcon(
             drawLine(color, Offset(center, min * 0.38f), Offset(center, min * 0.59f), stroke.width, StrokeCap.Round)
             drawCircle(color, min * 0.035f, Offset(center, min * 0.70f))
         }
-        HarnessIconName.Check -> drawPath(pathOf(min, 0.20f, 0.52f, 0.42f, 0.72f, 0.80f, 0.28f, 0.80f, 0.52f), color, style = stroke)
+        HarnessIconName.Check -> {
+            // Exact 16-unit checkmark glyph captured from live Codex dropdowns (`viewBox="0 0 16 16"`).
+            drawPath(
+                artwork16(min).apply {
+                    moveTo(12.725f, 3f)
+                    cubicTo(12.8875f, 2.7625f, 13.2125f, 2.7f, 13.45f, 2.8625f)
+                    cubicTo(13.6875f, 3.025f, 13.75f, 3.35f, 13.5875f, 3.5875f)
+                    lineTo(7.2f, 12.85f)
+                    cubicTo(6.975f, 13.1625f, 6.525f, 13.2125f, 6.25f, 12.9375f)
+                    lineTo(2.4625f, 9.175f)
+                    cubicTo(2.25f, 8.975f, 2.25f, 8.65f, 2.4625f, 8.4375f)
+                    cubicTo(2.6625f, 8.2375f, 3f, 8.2375f, 3.2f, 8.4375f)
+                    lineTo(6.625f, 11.8375f)
+                    lineTo(12.725f, 3f)
+                    close()
+                }.path,
+                color,
+            )
+        }
         HarnessIconName.Close -> {
             // The tab-close cross from the live tab bar: a filled outline on the 20-unit grid,
             // spanning 4.88..15.92 with ~1.2-unit arms (0.84px at the 14px display size).
@@ -629,6 +702,24 @@ private fun DrawScope.drawHarnessIcon(
             drawPath(folderBodyPath(g), color, style = Fill)
             drawPath(folderTopPath(g), color, style = stroke)
         }
+        HarnessIconName.FolderAdd -> {
+            val g = CodexGrid(min)
+            val outline = Path().apply {
+                moveTo(g.at(9.8f), g.at(16.2f))
+                lineTo(g.at(4.4f), g.at(16.2f))
+                cubicTo(g.at(3.1f), g.at(16.2f), g.at(2.4f), g.at(15.5f), g.at(2.4f), g.at(14.2f))
+                lineTo(g.at(2.4f), g.at(5.8f))
+                cubicTo(g.at(2.4f), g.at(4.5f), g.at(3.1f), g.at(3.8f), g.at(4.4f), g.at(3.8f))
+                lineTo(g.at(7.6f), g.at(3.8f))
+                lineTo(g.at(9.4f), g.at(5.6f))
+                lineTo(g.at(15.6f), g.at(5.6f))
+                cubicTo(g.at(16.9f), g.at(5.6f), g.at(17.6f), g.at(6.3f), g.at(17.6f), g.at(7.6f))
+                lineTo(g.at(17.6f), g.at(10.2f))
+            }
+            drawPath(outline, color, style = stroke)
+            drawLine(color, Offset(g.at(14.5f), g.at(11.6f)), Offset(g.at(14.5f), g.at(17.0f)), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            drawLine(color, Offset(g.at(11.8f), g.at(14.3f)), Offset(g.at(17.2f), g.at(14.3f)), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        }
         HarnessIconName.Plug -> {
             // Codex's Plugins glyph is a plug body with two pins inside a cable loop.
             val g = CodexGrid(min)
@@ -690,10 +781,246 @@ private fun DrawScope.drawHarnessIcon(
         HarnessIconName.ProjectsFilled ->
             drawPath(projectsBoxPath(min), color)
 
+        HarnessIconName.Download -> {
+            val s = Stroke(width = min * 0.088f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawLine(color, Offset(min * 0.50f, min * 0.18f), Offset(min * 0.50f, min * 0.64f), strokeWidth = s.width, cap = StrokeCap.Round)
+            drawPath(
+                Path().apply {
+                    moveTo(min * 0.32f, min * 0.48f)
+                    lineTo(min * 0.50f, min * 0.66f)
+                    lineTo(min * 0.68f, min * 0.48f)
+                },
+                color,
+                style = s,
+            )
+            drawPath(
+                Path().apply {
+                    moveTo(min * 0.22f, min * 0.68f)
+                    lineTo(min * 0.22f, min * 0.78f)
+                    cubicTo(min * 0.22f, min * 0.82f, min * 0.25f, min * 0.84f, min * 0.29f, min * 0.84f)
+                    lineTo(min * 0.71f, min * 0.84f)
+                    cubicTo(min * 0.75f, min * 0.84f, min * 0.78f, min * 0.82f, min * 0.78f, min * 0.78f)
+                    lineTo(min * 0.78f, min * 0.68f)
+                },
+                color,
+                style = s,
+            )
+        }
         HarnessIconName.Pushpin ->
             drawPath(pushpinPath(min), color, style = stroke)
         HarnessIconName.PushpinFilled ->
             drawPath(pushpinPath(min), color)
+        HarnessIconName.Skill -> {
+            // Exact Codex 16-unit Skills cube (`技能` sidebar & Settings → Plugins → 技能 rows).
+            drawPath(
+                artwork16(min).apply {
+                    evenOdd()
+                    moveTo(7.6375f, 1.5f)
+                    cubicTo(8.475f, 1.0f, 9.525f, 1.0375f, 10.3375f, 1.575f)
+                    lineTo(12.075f, 2.7625f)
+                    cubicTo(12.775f, 3.225f, 13.1875f, 4.0125f, 13.1875f, 4.85f)
+                    lineTo(13.1875f, 10.1625f)
+                    cubicTo(13.1875f, 11.0625f, 12.7125f, 11.8875f, 11.95f, 12.35f)
+                    lineTo(8.2625f, 14.5f)
+                    cubicTo(7.425f, 15.0f, 6.3875f, 14.9625f, 5.575f, 14.425f)
+                    lineTo(3.925f, 13.3f)
+                    cubicTo(3.225f, 12.8375f, 2.8125f, 12.05f, 2.8125f, 11.2125f)
+                    lineTo(2.8125f, 5.7875f)
+                    cubicTo(2.8125f, 4.8875f, 3.2875f, 4.0625f, 4.05f, 3.6f)
+                    lineTo(7.6375f, 1.5f)
+                    close()
+
+                    moveTo(7.5375f, 11.1875f)
+                    cubicTo(7.5f, 11.2125f, 7.4625f, 11.225f, 7.425f, 11.2375f)
+                    lineTo(7.425f, 13.7375f)
+                    cubicTo(7.5375f, 13.7f, 7.6375f, 13.6625f, 7.7375f, 13.6f)
+                    lineTo(11.4125f, 11.4375f)
+                    cubicTo(11.8625f, 11.175f, 12.1375f, 10.6875f, 12.1375f, 10.1625f)
+                    lineTo(12.1375f, 8.475f)
+                    lineTo(7.5375f, 11.1875f)
+                    close()
+
+                    moveTo(3.8625f, 11.2125f)
+                    cubicTo(3.8625f, 11.7f, 4.1f, 12.1625f, 4.5125f, 12.4375f)
+                    lineTo(6.1625f, 13.55f)
+                    cubicTo(6.225f, 13.6f, 6.3f, 13.6375f, 6.375f, 13.6625f)
+                    lineTo(6.375f, 11.2f)
+                    cubicTo(6.3375f, 11.1875f, 6.3f, 11.1625f, 6.275f, 11.15f)
+                    lineTo(3.8625f, 9.5125f)
+                    lineTo(3.8625f, 11.2125f)
+                    close()
+
+                    moveTo(7.5375f, 7.4f)
+                    cubicTo(7.5f, 7.425f, 7.4625f, 7.4375f, 7.425f, 7.4625f)
+                    lineTo(7.425f, 10.0375f)
+                    lineTo(12.0f, 7.35f)
+                    cubicTo(12.05f, 7.3125f, 12.1f, 7.3f, 12.1375f, 7.2875f)
+                    lineTo(12.1375f, 4.85f)
+                    cubicTo(12.1375f, 4.8f, 12.1375f, 4.75f, 12.1375f, 4.7f)
+                    lineTo(7.5375f, 7.4f)
+                    close()
+
+                    moveTo(3.8625f, 5.7875f)
+                    lineTo(3.8625f, 8.25f)
+                    lineTo(6.375f, 9.95f)
+                    lineTo(6.375f, 7.425f)
+                    cubicTo(6.3375f, 7.4f, 6.3f, 7.3875f, 6.275f, 7.3625f)
+                    lineTo(3.8625f, 5.7375f)
+                    cubicTo(3.8625f, 5.75f, 3.8625f, 5.7625f, 3.8625f, 5.7875f)
+                    close()
+
+                    moveTo(9.75f, 2.45f)
+                    cubicTo(9.275f, 2.1375f, 8.6625f, 2.1125f, 8.175f, 2.4f)
+                    lineTo(4.5875f, 4.5125f)
+                    cubicTo(4.475f, 4.575f, 4.375f, 4.6625f, 4.275f, 4.75f)
+                    lineTo(6.8625f, 6.4875f)
+                    cubicTo(6.9f, 6.525f, 6.9625f, 6.525f, 7.0125f, 6.5f)
+                    lineTo(11.6625f, 3.7625f)
+                    cubicTo(11.6125f, 3.7125f, 11.55f, 3.6625f, 11.4875f, 3.625f)
+                    lineTo(9.75f, 2.45f)
+                    close()
+                }.path,
+                color,
+            )
+        }
+        HarnessIconName.Mcp -> {
+            // Exact Codex MCP logo (24-unit SVG scaled to 16-unit grid, from `添加 MCP 服务器`).
+            drawPath(
+                artwork16(min).apply {
+                    moveTo(7.3676f, 1.8623f)
+                    cubicTo(8.2954f, 0.9345f, 9.7999f, 0.9346f, 10.7277f, 1.8623f)
+                    lineTo(10.8117f, 1.9509f)
+                    cubicTo(11.3001f, 2.4913f, 11.4953f, 3.2021f, 11.3989f, 3.8792f)
+                    cubicTo(12.0769f, 3.7818f, 12.7887f, 3.9773f, 13.3299f, 4.4665f)
+                    lineTo(13.4184f, 4.5505f)
+                    lineTo(13.4464f, 4.5785f)
+                    lineTo(13.5304f, 4.667f)
+                    cubicTo(14.3731f, 5.5996f, 14.3452f, 7.0397f, 13.4464f, 7.9385f)
+                    lineTo(8.5844f, 12.8005f)
+                    cubicTo(8.5228f, 12.8623f, 8.5227f, 12.9627f, 8.5844f, 13.0244f)
+                    lineTo(9.5825f, 14.0225f)
+                    cubicTo(9.768f, 14.208f, 9.7679f, 14.5088f, 9.5825f, 14.6943f)
+                    cubicTo(9.3969f, 14.8797f, 9.0961f, 14.8799f, 8.9106f, 14.6943f)
+                    lineTo(7.9125f, 13.6963f)
+                    cubicTo(7.4796f, 13.2634f, 7.4797f, 12.5615f, 7.9125f, 12.1286f)
+                    lineTo(12.7739f, 7.2666f)
+                    cubicTo(13.2958f, 6.7447f, 13.3289f, 5.9183f, 12.8722f, 5.3584f)
+                    lineTo(12.7739f, 5.2503f)
+                    lineTo(12.7459f, 5.2223f)
+                    cubicTo(12.1891f, 4.6662f, 11.2868f, 4.6659f, 10.7303f, 5.2223f)
+                    lineTo(6.7263f, 9.2263f)
+                    cubicTo(6.7221f, 9.2305f, 6.7164f, 9.2333f, 6.712f, 9.2373f)
+                    lineTo(6.6677f, 9.2823f)
+                    cubicTo(6.4822f, 9.4676f, 6.1814f, 9.4676f, 5.9959f, 9.2823f)
+                    cubicTo(5.8105f, 9.0967f, 5.8105f, 8.7959f, 5.9959f, 8.6103f)
+                    lineTo(10.0558f, 4.5505f)
+                    cubicTo(10.6125f, 3.9938f, 10.6125f, 3.0909f, 10.0558f, 2.5342f)
+                    cubicTo(9.4991f, 1.9776f, 8.5962f, 1.9775f, 8.0395f, 2.5342f)
+                    lineTo(2.6639f, 7.9099f)
+                    cubicTo(2.4783f, 8.0953f, 2.1775f, 8.0954f, 1.992f, 7.9099f)
+                    cubicTo(1.8066f, 7.7243f, 1.8066f, 7.4235f, 1.992f, 7.2379f)
+                    lineTo(7.3676f, 1.8623f)
+                    close()
+
+                    moveTo(8.7173f, 3.2061f)
+                    cubicTo(8.9027f, 3.0206f, 9.2035f, 3.0207f, 9.3891f, 3.2061f)
+                    cubicTo(9.5747f, 3.3916f, 9.5746f, 3.6924f, 9.3891f, 3.8779f)
+                    lineTo(5.4132f, 7.8539f)
+                    cubicTo(4.8567f, 8.4104f, 4.8569f, 9.3127f, 5.4132f, 9.8695f)
+                    cubicTo(5.9699f, 10.4261f, 6.8728f, 10.4261f, 7.4295f, 9.8695f)
+                    lineTo(11.4054f, 5.8942f)
+                    cubicTo(11.5909f, 5.7088f, 11.8917f, 5.7088f, 12.0773f, 5.8942f)
+                    cubicTo(12.2625f, 6.0798f, 12.2627f, 6.3806f, 12.0773f, 6.5661f)
+                    lineTo(8.1013f, 10.542f)
+                    cubicTo(7.1736f, 11.4697f, 5.6691f, 11.4696f, 4.7413f, 10.542f)
+                    cubicTo(3.8137f, 9.6142f, 3.8136f, 8.1097f, 4.7413f, 7.182f)
+                    lineTo(8.7173f, 3.2061f)
+                    close()
+                }.path,
+                color,
+            )
+        }
+        HarnessIconName.CalendarCheck -> {
+            // Exact Codex 48-unit scheduled-landing calendar outline + binding posts + centered checkmark.
+            val u = min / 48f
+            val calStroke = Stroke(width = 3.15f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(7.02f * u, 9.0f * u),
+                size = Size(33.96f * u, 32.0f * u),
+                cornerRadius = CornerRadius(6.0f * u),
+                style = calStroke,
+            )
+            // Two top binding posts (y=6..13)
+            drawLine(color, Offset(16.0f * u, 6.0f * u), Offset(16.0f * u, 13.0f * u), calStroke.width, StrokeCap.Round)
+            drawLine(color, Offset(32.0f * u, 6.0f * u), Offset(32.0f * u, 13.0f * u), calStroke.width, StrokeCap.Round)
+            // Centered checkmark inside calendar body
+            val check = Path().apply {
+                moveTo(18.12f * u, 27.0f * u)
+                lineTo(22.1f * u, 31.35f * u)
+                lineTo(29.88f * u, 20.32f * u)
+            }
+            drawPath(check, color, style = calStroke)
+        }
+        HarnessIconName.PauseCircle -> {
+            // Exact Codex 16-unit pause-in-circle from scheduled task overflow menu `暂停`.
+            val u = min / 16f
+            val ringStroke = Stroke(width = 1.05f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawCircle(color, radius = 6.0f * u, center = Offset(8f * u, 8f * u), style = ringStroke)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(5.8f * u, 5.84f * u),
+                size = Size(1.48f * u, 4.32f * u),
+                cornerRadius = CornerRadius(0.4f * u),
+            )
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(8.72f * u, 5.84f * u),
+                size = Size(1.48f * u, 4.32f * u),
+                cornerRadius = CornerRadius(0.4f * u),
+            )
+        }
+        HarnessIconName.PlayCircle -> {
+            // Exact Codex 16-unit play-in-circle from scheduled task overflow menu `继续`.
+            val u = min / 16f
+            val ringStroke = Stroke(width = 1.05f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawCircle(color, radius = 6.0f * u, center = Offset(8f * u, 8f * u), style = ringStroke)
+            drawPath(
+                artwork16(min).apply {
+                    moveTo(6.2125f, 5.975f)
+                    cubicTo(6.2125f, 5.5125f, 6.7f, 5.2125f, 7.1125f, 5.3875f)
+                    lineTo(7.2f, 5.4375f)
+                    lineTo(10.4875f, 7.5f)
+                    cubicTo(10.8875f, 7.75f, 10.8875f, 8.3375f, 10.4875f, 8.5875f)
+                    lineTo(7.2f, 10.6375f)
+                    cubicTo(6.775f, 10.9125f, 6.2125f, 10.6f, 6.2125f, 10.1f)
+                    close()
+                }.path,
+                color,
+            )
+        }
+        HarnessIconName.Link -> {
+            // Exact Codex chain-link icon (20-unit SVG scaled to 16-unit grid).
+            val u = min / 20f
+            val linkStroke = Stroke(width = 1.35f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            drawLine(color, Offset(7.5f * u, 12.5f * u), Offset(12.5f * u, 7.5f * u), linkStroke.width, StrokeCap.Round)
+            val leftLoop = Path().apply {
+                moveTo(5.15f * u, 8.23f * u)
+                lineTo(4.05f * u, 9.33f * u)
+                cubicTo(2.3f * u, 11.08f * u, 2.3f * u, 13.92f * u, 4.05f * u, 15.67f * u)
+                cubicTo(5.8f * u, 17.42f * u, 8.64f * u, 17.42f * u, 10.39f * u, 15.67f * u)
+                lineTo(11.49f * u, 14.57f * u)
+            }
+            val rightLoop = Path().apply {
+                moveTo(8.51f * u, 5.43f * u)
+                lineTo(9.61f * u, 4.33f * u)
+                cubicTo(11.36f * u, 2.58f * u, 14.2f * u, 2.58f * u, 15.95f * u, 4.33f * u)
+                cubicTo(17.7f * u, 6.08f * u, 17.7f * u, 8.92f * u, 15.95f * u, 10.67f * u)
+                lineTo(14.85f * u, 11.77f * u)
+            }
+            drawPath(leftLoop, color, style = linkStroke)
+            drawPath(rightLoop, color, style = linkStroke)
+        }
 
         HarnessIconName.Archive -> {
             drawRoundRect(
@@ -824,6 +1151,57 @@ private fun DrawScope.drawHarnessIcon(
         HarnessIconName.ArrowRight ->
             // Codex ships one return-arrow path and mirrors the transform for 前进.
             scale(scaleX = -1f, scaleY = 1f, pivot = Offset(center, center)) { drawPath(returnArrow(min), color) }
+        // Codex `arrow-up-md-light-16` (16-unit grid) used for Projects table column sort direction.
+        HarnessIconName.ArrowUp -> drawPath(
+            artwork16(min).apply {
+                moveTo(7.3875f, 3.8625f)
+                cubicTo(7.7250f, 3.5250f, 8.2750f, 3.5250f, 8.6125f, 3.8625f)
+                lineTo(11.7000f, 6.9625f)
+                cubicTo(11.9125f, 7.1625f, 11.9125f, 7.5000f, 11.7000f, 7.7000f)
+                cubicTo(11.5000f, 7.9125f, 11.1625f, 7.9125f, 10.9625f, 7.7000f)
+                lineTo(8.5250f, 5.2625f)
+                lineTo(8.5250f, 12.0000f)
+                cubicTo(8.5250f, 12.2875f, 8.2875f, 12.5250f, 8.0000f, 12.5250f)
+                cubicTo(7.7125f, 12.5250f, 7.4750f, 12.2875f, 7.4750f, 12.0000f)
+                lineTo(7.4750f, 5.2625f)
+                lineTo(5.0375f, 7.7000f)
+                cubicTo(4.8375f, 7.9125f, 4.5000f, 7.9125f, 4.3000f, 7.7000f)
+                cubicTo(4.0875f, 7.5000f, 4.0875f, 7.1625f, 4.3000f, 6.9625f)
+                lineTo(7.3875f, 3.8625f)
+                close()
+            }.path,
+            color,
+        )
+        // Codex `xmark-circle-fill-regular-16` (16-unit grid, evenodd) used for search input clear button.
+        HarnessIconName.CloseCircleFilled -> drawPath(
+            artwork16(min).evenOdd().apply {
+                moveTo(8.0f, 1.25f)
+                cubicTo(11.7250f, 1.2500f, 14.7500f, 4.2750f, 14.7500f, 8.0000f)
+                cubicTo(14.7500f, 11.7250f, 11.7250f, 14.7500f, 8.0000f, 14.7500f)
+                cubicTo(4.2750f, 14.7500f, 1.2500f, 11.7250f, 1.2500f, 8.0000f)
+                cubicTo(1.2500f, 4.2750f, 4.2750f, 1.2500f, 8.0000f, 1.2500f)
+                close()
+                moveTo(10.5375f, 5.4625f)
+                cubicTo(10.2375f, 5.1750f, 9.7625f, 5.1750f, 9.4750f, 5.4625f)
+                lineTo(8.0000f, 6.9375f)
+                lineTo(6.5250f, 5.4625f)
+                cubicTo(6.2375f, 5.1750f, 5.7625f, 5.1750f, 5.4625f, 5.4625f)
+                cubicTo(5.1750f, 5.7625f, 5.1750f, 6.2375f, 5.4625f, 6.5250f)
+                lineTo(6.9375f, 8.0000f)
+                lineTo(5.4625f, 9.4750f)
+                cubicTo(5.1750f, 9.7625f, 5.1750f, 10.2375f, 5.4625f, 10.5375f)
+                cubicTo(5.7625f, 10.8250f, 6.2375f, 10.8250f, 6.5250f, 10.5375f)
+                lineTo(8.0000f, 9.0625f)
+                lineTo(9.4750f, 10.5375f)
+                cubicTo(9.7625f, 10.8250f, 10.2375f, 10.8250f, 10.5375f, 10.5375f)
+                cubicTo(10.8250f, 10.2375f, 10.8250f, 9.7625f, 10.5375f, 9.4750f)
+                lineTo(9.0625f, 8.0000f)
+                lineTo(10.5375f, 6.5250f)
+                cubicTo(10.8250f, 6.2375f, 10.8250f, 5.7625f, 10.5375f, 5.4625f)
+                close()
+            }.path,
+            color,
+        )
         // The 聊天 tab's speech bubble. One filled path on the 16-unit grid holding two contours —
         // the bubble with its tail, then the ring that outlines it — and the live `<svg>` sets no
         // `fill-rule`, so the pair is left on the default non-zero rule the SVG uses.

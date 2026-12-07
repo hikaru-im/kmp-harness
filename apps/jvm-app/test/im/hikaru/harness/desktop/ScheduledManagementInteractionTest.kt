@@ -104,17 +104,22 @@ class ScheduledManagementInteractionTest {
             } }
             onNodeWithTag("scheduled-task:active").assertExists()
             onNodeWithTag("scheduled-task:paused").assertExists()
-            // The options stay hidden until the filter control is opened.
+            // The options stay hidden until the filter dropdown is opened.
             onNodeWithTag("scheduled-status-filter").assertDoesNotExist()
             onNodeWithTag("scheduled-toggle-filter").performClick()
             onNodeWithTag("scheduled-status-filter").assertExists()
-            onNodeWithTag("scheduled-filter-paused").performClick()
+            // Codex filter checkboxes start both checked: unchecking `已开启` leaves only `已暂停`.
+            onNodeWithTag("scheduled-filter-active").performClick()
             onNodeWithTag("scheduled-task:paused").assertExists()
             onNodeWithTag("scheduled-task:active").assertDoesNotExist()
-            // Search and filter combine; a query that matches nothing in the active-only view is empty.
+            // Re-checking `已开启` and unchecking `已暂停` leaves only `已开启`.
             onNodeWithTag("scheduled-filter-active").performClick()
+            onNodeWithTag("scheduled-filter-paused").performClick()
+            onNodeWithTag("scheduled-task:active").assertExists()
+            onNodeWithTag("scheduled-task:paused").assertDoesNotExist()
+            // Search and filter combine; a query that matches nothing in the active-only view is empty.
             runOnIdle { query = "暂停" }
-            onNodeWithText("没有符合筛选条件的任务").assertExists()
+            onNodeWithText("没有匹配的任务").assertExists()
             runOnIdle { filter = null; query = "" }
             onNodeWithTag("scheduled-task:active").assertExists()
             onNodeWithTag("scheduled-task:paused").assertExists()
@@ -154,6 +159,7 @@ class ScheduledManagementInteractionTest {
             onNodeWithTag("scheduled-sort-next").performClick()
             // Next run: gamma (1s) before beta (5s); the cursor-less alpha is last.
             assertTrue(y("gamma") < y("beta") && y("beta") < y("alpha"), "next-run order")
+            onNodeWithTag("scheduled-toggle-filter").performClick()
             onNodeWithTag("scheduled-sort-title").performClick()
             assertTrue(y("alpha") < y("beta") && y("beta") < y("gamma"), "name order")
         }
@@ -292,6 +298,55 @@ class ScheduledManagementInteractionTest {
             runOnIdle { repository.selectTask("t1") }
             onNodeWithTag("scheduled-detail-updated").assertExists()
             onNodeWithText("上次更新 · 22 分钟前").assertExists()
+        }
+
+    @Test fun codexNavigatorGroupsCollapseAndOverflowMenuDispatchesActions() =
+        runSkikoComposeUiTest(size = Size(900f, 640f)) {
+            val scope = ScheduledScope(HostId("codex-nav"), null, 1)
+            val target = ScheduledTarget.Cron(ScheduledDestination.Projectless)
+            val model = ScheduledModelRef("provider", "model")
+            val active = ScheduledTask("a1", 1, "启用任务", "p", target, ScheduledRule.Weekly(ScheduledWeekday.Sunday, 9, 0, "UTC"), model, ScheduledTaskStatus.Active)
+            val paused = ScheduledTask("p1", 1, "暂停任务", "p", target, ScheduledRule.Daily(9, 0, "UTC"), model, ScheduledTaskStatus.Paused)
+            val snapshot = ScheduledSnapshot(scope.owner, 1, listOf(active, paused))
+            val events = mutableListOf<String>()
+            setContent { HarnessTheme(HarnessThemeMode.Dark) {
+                ScheduledManagementNavigator(
+                    state = ScheduledManagementState(
+                        scope = scope,
+                        connected = true,
+                        context = ScheduledValidationContext(listOf(target), listOf(model)),
+                        phase = ScheduledLoadPhase.Ready,
+                        effective = snapshot,
+                        selectedTaskId = "a1",
+                        executionUnavailableReason = null,
+                    ),
+                    query = "",
+                    onQueryChange = {},
+                    onNew = {},
+                    onSelect = {},
+                    onRetry = {},
+                    onTogglePause = { id, p -> events += "pause:$id:$p" },
+                    onRunNow = { id -> events += "run:$id" },
+                    onEdit = { id -> events += "edit:$id" },
+                    onDeleteRequest = { id -> events += "delete:$id" },
+                )
+            } }
+            // Both Codex status groups render and collapse cleanly.
+            onNodeWithTag("scheduled-section-active").assertExists()
+            onNodeWithTag("scheduled-section-paused").assertExists()
+            onNodeWithText("已暂停 · 每天").assertExists()
+            onNodeWithTag("scheduled-section-paused").performClick()
+            onNodeWithTag("scheduled-task:p1").assertDoesNotExist()
+            onNodeWithTag("scheduled-section-paused").performClick()
+            onNodeWithTag("scheduled-task:p1").assertExists()
+            // Overflow menu on active task exposes 暂停 / 立即运行 / 编辑 / 删除.
+            onNodeWithTag("scheduled-task-more:a1").performClick()
+            onNodeWithTag("scheduled-menu-pause:a1").assertExists().performClick()
+            onNodeWithTag("scheduled-task-more:a1").performClick()
+            onNodeWithTag("scheduled-menu-edit:a1").assertExists().performClick()
+            onNodeWithTag("scheduled-task-more:a1").performClick()
+            onNodeWithTag("scheduled-menu-delete:a1").assertExists().performClick()
+            assertEquals(listOf("pause:a1:true", "edit:a1", "delete:a1"), events)
         }
 
     private fun fixture(): Fixture {

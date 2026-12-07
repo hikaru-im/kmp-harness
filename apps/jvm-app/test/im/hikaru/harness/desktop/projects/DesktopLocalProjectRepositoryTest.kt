@@ -120,6 +120,61 @@ class DesktopLocalProjectRepositoryTest {
         } finally { f.close() }
     }
 
+    @Test fun codexContractRenameMultiSourcePrimaryTrustPinAndRemovePersistSafely() = runTest {
+        val f = fixture()
+        var now = 1_000_000L
+        val repo = DesktopLocalProjectRepository(f.host, DesktopLocalProjectStore(f.file), expectedConnection = f.connection, clock = { now })
+        val second = Files.createDirectory(f.directory.resolve("second-source"))
+        val third = Files.createDirectory(f.directory.resolve("third-source"))
+        try {
+            val created = assertIs<LocalProjectWriteResult.Committed>(
+                repo.create(f.binding, CreateLocalProject("multi-req", "Initial", listOf(f.root.toString(), second.toString()))),
+            )
+            val createdProject = created.snapshot.projects.single()
+            assertEquals("Initial", createdProject.name)
+            assertEquals(listOf(LocalProjectRoot(f.root.toString()), LocalProjectRoot(second.toString())), createdProject.roots)
+            assertEquals(1_000_000L, createdProject.updatedAtEpochMillis)
+            assertFalse(createdProject.pinned)
+            assertTrue(created.snapshot.isDirectoryTrusted(f.root.toString()))
+            assertTrue(created.snapshot.isDirectoryTrusted(second.toString()))
+            assertFalse(created.snapshot.isDirectoryTrusted(third.toString()))
+
+            // Pinning persists without resetting updatedAtEpochMillis.
+            now = 2_000_000L
+            val pinned = assertIs<LocalProjectWriteResult.Committed>(repo.setPinned(f.binding, created.projectId, true))
+            assertTrue(pinned.snapshot.projects.single().pinned)
+            assertEquals(1_000_000L, pinned.snapshot.projects.single().updatedAtEpochMillis)
+
+            // Rename, add third source, and promote third to primary (index 0).
+            now = 3_000_000L
+            val updated = assertIs<LocalProjectWriteResult.Committed>(
+                repo.update(f.binding, UpdateLocalProject(created.projectId, "Renamed Project", listOf(third.toString(), f.root.toString()))),
+            )
+            val updatedProject = updated.snapshot.projects.single()
+            assertEquals("Renamed Project", updatedProject.name)
+            assertEquals(listOf(LocalProjectRoot(third.toString()), LocalProjectRoot(f.root.toString())), updatedProject.roots)
+            assertEquals(LocalProjectRoot(third.toString()), updatedProject.primaryRoot)
+            assertEquals(3_000_000L, updatedProject.updatedAtEpochMillis)
+            assertTrue(updatedProject.pinned)
+            assertTrue(updated.snapshot.isDirectoryTrusted(third.toString()))
+
+            // Attach a session, then remove the project: registration & memberships are removed, receipts & disk folders stay intact.
+            val session = SessionSummary(SessionId("keep-session"), 10, third.toString(), "preset")
+            f.sessions = listOf(session)
+            val target = assertIs<LocalProjectRootResult.Ready>(repo.validateRoot(f.binding, created.projectId, updatedProject.primaryRoot)).target
+            assertIs<LocalProjectWriteResult.Committed>(repo.attachSession(target, session))
+            val removed = assertIs<LocalProjectWriteResult.Committed>(repo.remove(f.binding, created.projectId))
+            assertTrue(removed.snapshot.projects.isEmpty())
+            assertTrue(removed.snapshot.memberships.isEmpty())
+            assertEquals(1, removed.snapshot.createReceipts.size)
+            assertTrue(Files.exists(f.root) && Files.exists(second) && Files.exists(third))
+
+            // Reload from disk verifies durable serialization.
+            val reloaded = DesktopLocalProjectRepository(f.host, DesktopLocalProjectStore(f.file), expectedConnection = f.connection)
+            assertEquals(removed.snapshot, assertIs<LocalProjectsResult.Ready>(reloaded.list(f.binding)).snapshot)
+        } finally { f.close() }
+    }
+
     private suspend fun fixture(registerSessionList: Boolean = true): Fixture {
         val directory = Files.createTempDirectory("project-repository-").toRealPath()
         val f = Fixture(directory)

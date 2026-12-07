@@ -6,28 +6,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import im.hikaru.harness.ui.foundation.*
 
-/**
- * Page-private header band of the Projects/Recent surface.
- *
- * The Codex navigator/project pages lay the section title, its one-line description and the page
- * actions on the same band instead of three full-width rows (see the measured navigator rows in
- * `docs/desktop-ui/reference/rail-measurement-2026-10-05.md`: the `项目`/`最近` section rows are one
- * 30px line box with 14px/21px title ink, the trailing row actions sharing that line 8px away).
- * Below [ActionsBesideFrom] there is no room left for the actions beside the text, so the band
- * stacks and the actions keep a full row of their own. The threshold is the same compact-shell
- * width the shell itself switches at (`reference/shell-width-classes.md`).
- */
+/** Harness compact layout fallback. Original Projects narrow-window behavior is tracked separately. */
 internal val ActionsBesideFrom: Dp = 640.dp
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -39,18 +32,22 @@ internal fun ProjectsRecentHeader(
     actions: @Composable FlowRowScope.() -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val stacked = maxWidth < ActionsBesideFrom
         FlowRow(
             Modifier.fillMaxWidth().semantics { testTag = rowTag },
-            horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Three),
+            horizontalArrangement = if (stacked) Arrangement.spacedBy(HarnessTokens.Spacing.Three) else Arrangement.SpaceBetween,
             verticalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Two),
-            maxItemsInEachRow = if (maxWidth < ActionsBesideFrom) 1 else Int.MAX_VALUE,
+            itemVerticalAlignment = Alignment.CenterVertically,
+            maxItemsInEachRow = if (stacked) 1 else Int.MAX_VALUE,
         ) {
             // `fill = false` keeps the text column at its content width so the actions stay beside it,
             // while still letting a long title shrink instead of pushing the actions off the line.
             Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.One)) {
-                HarnessText(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                HarnessText(title, style = MaterialTheme.typography.headlineSmall.copy(
+                    fontSize = 24.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium,
+                ), maxLines = 1)
                 description?.let {
-                    HarnessText(it, color = HarnessTokens.Colors.TextMuted, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    HarnessText(it, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             HeaderActions("$rowTag-actions", actions)
@@ -86,14 +83,19 @@ internal fun ProjectsRecentActions(tag: String, stackBelow: Dp = 0.dp, content: 
 @Composable
 internal fun ProjectsRecentValue(label: String, value: String, tag: String) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ProjectsRecentActions("$tag-actions") {
+        Row(
+            Modifier.fillMaxWidth().semantics { testTag = "$tag-actions" },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             HarnessText(label, style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted)
             ProjectsRecentCopy(value, "复制$label", "$tag-copy")
         }
         SelectionContainer {
             HarnessText(value, Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                 .semantics { testTag = tag; contentDescription = "$label：$value" },
-                color = HarnessTokens.Colors.TextMuted, maxLines = 1, overflow = TextOverflow.Clip)
+                style = MaterialTheme.typography.bodyMedium,
+                color = HarnessTokens.Colors.Text, maxLines = 1, overflow = TextOverflow.Clip)
         }
     }
 }
@@ -102,5 +104,5 @@ internal fun ProjectsRecentValue(label: String, value: String, tag: String) {
 internal fun ProjectsRecentCopy(value: String, label: String, tag: String) {
     val clipboard = LocalClipboardManager.current
     HarnessIconButton(label, { clipboard.setText(AnnotatedString(value)) },
-        state = HarnessButtonState(), testTag = tag) { HarnessIcon(HarnessIconName.Copy) }
+        state = HarnessButtonState(), testTag = tag, size = HarnessControlSize.Compact) { HarnessIcon(HarnessIconName.Copy, size = 14.dp) }
 }

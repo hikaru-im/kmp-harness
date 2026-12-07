@@ -263,7 +263,7 @@ class PluginLocalUpdateInteractionTest {
                             assertSaved(f, stage, true)
                         }
                         val controls = buildJsonArray {
-                            for (tag in listOf("plugin-detail-back", "plugin-detail-refresh", "plugin-set-enabled", "plugin-update-local", "plugin-remove-registration")) {
+                            for (tag in listOf("plugin-detail-back", "plugin-detail-refresh", "plugin-set-enabled", "plugin-update-local", "plugin-detail-more")) {
                                 reveal(f, tag); onNodeWithTag(tag).assertIsEnabled()
                                 add(geometry(onNodeWithTag(tag).fetchSemanticsNode()))
                             }
@@ -330,15 +330,14 @@ class PluginLocalUpdateInteractionTest {
     }
 
     private fun ComposeUiTest.select(f: LocalUpdateHarness, id: PluginId, ready: Boolean = true) {
-        reveal(f, "installed-plugin-" + id.value, "plugin-inventory-list")
-        pluginsPageMouseClick("installed-plugin-" + id.value); settle(f)
+        f.controller.dispatch(InstalledPluginsAction.Select(id)); settle(f)
         assertEquals(id, f.state.selectedId)
         if (ready) assertEquals(id, f.detail().plugin.id)
     }
 
     private fun ComposeUiTest.assertBusy(f: LocalUpdateHarness) {
         assertTrue(f.state.mutationBusy)
-        for (tag in listOf("plugin-update-local", "plugin-set-enabled", "plugin-remove-registration"))
+        for (tag in listOf("plugin-update-local", "plugin-set-enabled", "plugin-detail-more"))
             onNodeWithTag(tag).assertIsNotEnabled()
         val hostReads = f.hostReads
         f.controller.dispatch(InstalledPluginsAction.UpdateLocal(f.first)); settle(f)
@@ -419,12 +418,13 @@ class PluginLocalUpdateInteractionTest {
         }
         return when {
             tag in setOf("plugin-detail-actions", "plugin-detail-back", "plugin-detail-refresh", "plugin-set-enabled",
-                "plugin-update-local", "plugin-remove-registration") -> 0 to 0
+                "plugin-update-local", "plugin-detail-more", "plugin-remove-registration") -> 0 to 0
             tag.startsWith("plugin-detail-name") -> 2 to 0
-            tag.startsWith("plugin-detail-description") || tag.startsWith("plugin-detail-version") ||
-                tag.startsWith("plugin-detail-source") || tag.startsWith("plugin-detail-status") -> 3 to 0
+            tag.startsWith("plugin-detail-description") -> 3 to 0
             tag.startsWith("plugin-skill-") -> tag.removePrefix("plugin-skill-").substringBefore('-').toIntOrNull()?.let { 4 to it }
             tag.startsWith("plugin-app-") -> tag.removePrefix("plugin-app-").substringBefore('-').toIntOrNull()?.let { 5 to it }
+            tag.startsWith("plugin-detail-version") || tag.startsWith("plugin-detail-source") ||
+                tag.startsWith("plugin-detail-status") || tag.startsWith("plugin-detail-host") -> 6 to 0
             else -> null
         }
     }

@@ -6,6 +6,11 @@ public object ScheduledValidator {
         is ScheduledRule.Daily -> wallError(rule.hour, rule.minute, rule.zoneId)
         is ScheduledRule.Weekdays -> wallError(rule.hour, rule.minute, rule.zoneId)
         is ScheduledRule.Weekly -> wallError(rule.hour, rule.minute, rule.zoneId)
+        is ScheduledRule.Custom -> when (rule.unit) {
+            ScheduledCustomUnit.Hourly -> if (rule.interval !in 1..168 || rule.minute !in 0..59 || rule.anchorEpochMillis < 0) "自定义间隔须为 1–168 小时，分钟须为 0–59。" else null
+            ScheduledCustomUnit.Daily -> if (rule.interval !in 1..365 || rule.anchorEpochMillis < 0) "自定义间隔须为 1–365 天。" else wallError(rule.hour, rule.minute, rule.zoneId)
+            ScheduledCustomUnit.Weekly -> if (rule.interval !in 1..52 || rule.anchorEpochMillis < 0) "自定义间隔须为 1–52 周。" else wallError(rule.hour, rule.minute, rule.zoneId)
+        }
     }
 
     private fun wallError(hour: Int, minute: Int, zoneId: String): String? =

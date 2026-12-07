@@ -17,9 +17,9 @@ import kotlin.test.*
 @OptIn(ExperimentalTestApi::class)
 class PluginManagementInteractionTest {
     @Test
-    fun localRegistrationShowsDetailEnablesThenRemovesRegistration() =
+    fun localPluginDetailEnablesAndRemovesViaCodexOverflowMenuAndSettingsSwitch() =
         runSkikoComposeUiTest(size = Size(1440f, 1000f)) {
-            val repository = ManagementUiFixtureRepository()
+            val repository = ManagementUiFixtureRepository(seeded = true)
             val connection = ManagementUiConnection("local-management")
             setContent {
                 HarnessApp(
@@ -31,31 +31,14 @@ class PluginManagementInteractionTest {
             }
 
             waitUntil(timeoutMillis = 5_000) {
-                onAllNodes(hasTestTag("plugins-add-local") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
-            }
-            // The page header is 插件 for both repositories; the management variant shows through
-            // the empty-state wording and the registration actions below it.
-            onNode(hasText("插件") and hasAnyAncestor(hasTestTag("plugins-header")), true).assertExists()
-            onNodeWithText("尚无已登记插件").assertExists()
-            onNodeWithTag("plugins-add-local").assertIsEnabled().performClick()
-            onNodeWithTag("plugin-register-confirm").assertIsNotEnabled()
-            onNodeWithTag("plugin-local-directory").performTextReplacement("relative/path")
-            onNodeWithTag("plugin-register-confirm").assertIsNotEnabled()
-            onNodeWithTag("plugin-local-directory").performTextReplacement("/source/plugin")
-            onNodeWithTag("plugin-register-confirm").assertIsEnabled().performClick()
-            waitUntil(timeoutMillis = 5_000) {
                 onAllNodesWithTag("plugins-installed:fixture").fetchSemanticsNodes().isNotEmpty()
             }
-            onNodeWithTag("plugin-local-directory").assertDoesNotExist()
-            onNode(hasTestTag("harness-toast-info") and
-                hasAnyDescendant(hasText("已添加本地插件登记，默认停用。")), useUnmergedTree = true)
-                .assertExists()
-            onNodeWithText("revision-very-long-server-revision-that-must-not-be-rendered", substring = true).assertDoesNotExist()
-            runOnIdle {
-                assertEquals("/source/plugin", repository.registeredSource)
-                assertEquals(PluginEnabledState.Disabled, repository.plugin!!.enabled)
-            }
-
+            onNode(hasText("插件") and hasAnyAncestor(hasTestTag("plugins-header")), true).assertExists()
+            // Local registration UI entry is removed; directory shows Codex empty state + 添加 ⌄ menu.
+            onNodeWithTag("plugins-add-local").assertDoesNotExist()
+            onNodeWithTag("plugins-enabled-only").assertDoesNotExist()
+            onNodeWithTag("plugins-empty-state").assertExists()
+            onNodeWithTag("plugins-add-menu").assertIsEnabled()
             onNodeWithTag("plugins-installed:fixture").performClick()
             waitUntil(timeoutMillis = 5_000) {
                 onAllNodes(hasTestTag("plugin-set-enabled") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -79,6 +62,7 @@ class PluginManagementInteractionTest {
             onNodeWithTag("plugin-set-enabled").assertTextEquals("停用")
             runOnIdle { assertEquals(PluginEnabledState.Enabled, repository.plugin!!.enabled) }
 
+            onNodeWithTag("plugin-detail-more").performClick()
             onNodeWithTag("plugin-remove-registration").performClick()
             onNodeWithText("源目录和源文件都会保留", substring = true).assertExists()
             onNodeWithTag("plugin-remove-confirm").performClick()
@@ -89,11 +73,14 @@ class PluginManagementInteractionTest {
                 hasAnyDescendant(hasText("已移除登记；源目录和源文件均已保留。")), useUnmergedTree = true)
                 .assertExists()
             onNodeWithTag("plugin-detail-back").performScrollTo().performClick()
-            onNodeWithText("尚无已登记插件").assertExists()
+            onNodeWithText("未安装任何插件").assertExists()
+            onNodeWithTag("plugins-add-menu").performClick()
+            onNodeWithTag("plugins-add-create").assertIsNotEnabled()
+            onNodeWithTag("plugins-add-marketplace").assertIsNotEnabled()
             runOnIdle {
                 assertNull(repository.plugin)
                 assertEquals(mapOf("/source/plugin/SKILL.md" to "Review source text"), repository.sourceFiles)
-                assertEquals(listOf("register", "enable", "remove"), repository.operations)
+                assertEquals(listOf("enable", "remove"), repository.operations)
             }
         }
 
@@ -119,6 +106,7 @@ class PluginManagementInteractionTest {
             onNodeWithTag("plugins-installed:fixture").performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("installed-plugin-detail-page").fetchSemanticsNodes().isNotEmpty() }
             onNodeWithTag("plugin-set-enabled").assertDoesNotExist()
+            onNodeWithTag("plugin-detail-more").assertDoesNotExist()
             onNodeWithTag("plugin-remove-registration").assertDoesNotExist()
             onNodeWithText("返回已安装插件").assertExists()
         }
@@ -149,13 +137,15 @@ class PluginManagementInteractionTest {
         }
 }
 
-private class ManagementUiFixtureRepository : LocalPluginManagementRepository {
+private class ManagementUiFixtureRepository(seeded: Boolean = false) : LocalPluginManagementRepository {
     override val canRead: Boolean = true
     override val canManage: Boolean get() = access?.transport == ConnectionTransport.Local
 
     var access: PluginAccessBinding? = null
         private set
-    var plugin: InstalledPlugin? = null
+    var plugin: InstalledPlugin? = if (seeded) {
+        InstalledPlugin(PluginId("fixture"), "Fixture plugin", "Test description", "1.0.0", "/source/plugin", PluginEnabledState.Disabled)
+    } else null
         private set
     val registeredSource: String? get() = plugin?.source
     val sourceFiles = mutableMapOf("/source/plugin/SKILL.md" to "Review source text")

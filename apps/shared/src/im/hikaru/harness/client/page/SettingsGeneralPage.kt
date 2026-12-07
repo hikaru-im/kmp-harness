@@ -1,46 +1,29 @@
 package im.hikaru.harness.client.page
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
-import im.hikaru.harness.ui.foundation.HarnessButton
-import im.hikaru.harness.ui.foundation.HarnessButtonVariant
-import im.hikaru.harness.ui.foundation.HarnessControlState
-import im.hikaru.harness.ui.foundation.HarnessControlSize
-import im.hikaru.harness.ui.foundation.HarnessMenu
-import im.hikaru.harness.ui.foundation.HarnessMenuEntry
-import im.hikaru.harness.ui.foundation.HarnessSelectTrigger
-import im.hikaru.harness.ui.foundation.HarnessSwitch
-import im.hikaru.harness.ui.foundation.HarnessText
-import im.hikaru.harness.ui.foundation.HarnessTokens
 import im.hikaru.harness.client.settings.CloseConfirmationPolicy
 import im.hikaru.harness.client.settings.ENTER_BEHAVIOR_DESCRIPTION
 import im.hikaru.harness.client.settings.EnterBehavior
 import im.hikaru.harness.client.settings.GeneralSettingsState
 import im.hikaru.harness.client.settings.ShortcutPlatform
 import im.hikaru.harness.client.settings.label
+import im.hikaru.harness.ui.foundation.HarnessSelectTrigger
+import im.hikaru.harness.ui.foundation.HarnessSwitch
+import im.hikaru.harness.ui.foundation.HarnessText
+import im.hikaru.harness.ui.foundation.HarnessTokens
 
 /** The stable control kind used by one General preference row. */
 public enum class SettingsGeneralControl {
     Toggle,
     Dropdown,
     Button,
-    Segmented,
 }
 
 /** A static General-page row model, kept separate from the Compose layout for direct testing. */
@@ -52,22 +35,21 @@ public data class SettingsGeneralRow(
     val initiallyChecked: Boolean? = null,
 )
 
-/** Evidence-backed content model for the default Settings > General page. */
+/** Evidence-backed content model aligned to live Codex `常规` (`general-top/mid/bottom.png`). */
 public object SettingsGeneralModel {
     public val permissions: List<SettingsGeneralRow> =
         listOf(
             SettingsGeneralRow(
                 id = "default-permission",
                 title = "默认权限",
-                description = "默认情况下，Harness 可以读取并编辑其工作区中的文件。必要时，它可以请求额外的访问权限",
+                description = "默认情况下，Harness 可以读取并编辑其工作空间中的文件。需要时，它可以请求额外访问权限",
                 control = SettingsGeneralControl.Toggle,
                 initiallyChecked = true,
             ),
             SettingsGeneralRow(
                 id = "full-disk-access",
-                // `settings.agent.permissionsMode.fullAccess.title` = 完全访问权限.
-                title = "完全访问权限",
-                description = "当 Harness 以完全访问权限运行时，无需你批准，即可编辑你的电脑上的任何文件并运行联网命令。这会显著增加数据丢失、泄露或意外行为的风险。",
+                title = "完整访问权限",
+                description = "当 Harness 以完整访问权限运行时，它无需你的批准即可编辑你电脑上的任何文件，并运行可访问网络的命令。这会显著增加数据丢失、泄露或意外行为的风险。",
                 control = SettingsGeneralControl.Toggle,
                 initiallyChecked = true,
             ),
@@ -75,22 +57,22 @@ public object SettingsGeneralModel {
 
     public val preferences: List<SettingsGeneralRow> =
         listOf(
-            SettingsGeneralRow("task-folder", "无项目任务文件夹", "在项目外启动的任务默认存储数据的位置", SettingsGeneralControl.Button),
-            SettingsGeneralRow("default-file-app", "默认文件打开位置", "", SettingsGeneralControl.Dropdown),
-            SettingsGeneralRow("language", "语言", "", SettingsGeneralControl.Dropdown),
-            SettingsGeneralRow("menu-bar", "在菜单栏中显示", "关闭主窗口后继续在 macOS 菜单栏中运行", SettingsGeneralControl.Toggle, true),
-            SettingsGeneralRow("confirm-close", "关闭窗口前确认", "使用关闭标签页快捷键关闭最后一个标签页时提醒", SettingsGeneralControl.Dropdown),
-            SettingsGeneralRow("enter-behavior", "发送快捷键", ENTER_BEHAVIOR_DESCRIPTION, SettingsGeneralControl.Dropdown),
-            SettingsGeneralRow("full-view", "默认采用完整视图", "开始新任务时，在同一标签页中显示聊天和内容", SettingsGeneralControl.Toggle, true),
-            SettingsGeneralRow("bottom-panel", "底部面板", "在应用标题栏中显示底部面板控件", SettingsGeneralControl.Toggle, true),
-            SettingsGeneralRow("terminal-location", "默认终端位置", "", SettingsGeneralControl.Segmented),
-            SettingsGeneralRow("prevent-sleep", "运行时防止系统休眠", "", SettingsGeneralControl.Toggle, true),
-            SettingsGeneralRow("compress-history", "压缩本地保存的聊天历史记录", "重启后生效", SettingsGeneralControl.Toggle, false),
-            SettingsGeneralRow("prompt-suggestions", "提示词建议", "通过搜索项目文件和已连接的应用，建议下一步操作", SettingsGeneralControl.Toggle, true),
-            SettingsGeneralRow("licenses", "开源许可证", "", SettingsGeneralControl.Button),
-            SettingsGeneralRow("plugins", "插件", "", SettingsGeneralControl.Toggle, true),
+            SettingsGeneralRow("task-folder", "项目外聊天文件夹", "选择项目外新建聊天的文件存储位置", SettingsGeneralControl.Button),
+            SettingsGeneralRow("default-file-app", "默认文件打开位置", "默认打开文件和文件夹的位置", SettingsGeneralControl.Dropdown),
+            SettingsGeneralRow("language", "应用语言", "选择菜单和控件的显示语言", SettingsGeneralControl.Dropdown),
+            SettingsGeneralRow("menu-bar", "在菜单栏中显示", "关闭主窗口后，仍在 macOS 菜单栏中保留 Harness", SettingsGeneralControl.Toggle, true),
+            SettingsGeneralRow("confirm-close", "关闭窗口前确认", "当按下关闭标签页快捷键会关闭窗口时显示警告", SettingsGeneralControl.Dropdown),
+            SettingsGeneralRow("full-view", "默认使用完整视图", "在新聊天中以完整视图打开内容标签页", SettingsGeneralControl.Toggle, false),
+            SettingsGeneralRow("prevent-sleep", "运行时防止系统休眠", "在 Harness 运行任务时，让电脑保持唤醒状态", SettingsGeneralControl.Toggle, false),
+            SettingsGeneralRow("compress-history", "压缩本地保存的聊天历史记录", "压缩较早的本地聊天历史记录，以节省磁盘空间。重启 Harness 后更改生效。", SettingsGeneralControl.Toggle, false),
+            SettingsGeneralRow("licenses", "打开源许可证", "捆绑依赖项的第三方声明", SettingsGeneralControl.Button),
+            SettingsGeneralRow("plugins", "插件", "允许 Harness 使用已安装的插件", SettingsGeneralControl.Button),
         )
 
+    public val editor: List<SettingsGeneralRow> =
+        listOf(
+            SettingsGeneralRow("enter-behavior", "发送消息", ENTER_BEHAVIOR_DESCRIPTION, SettingsGeneralControl.Dropdown),
+        )
 }
 
 /** The default Settings > General content surface. */
@@ -103,7 +85,11 @@ public fun SettingsGeneralPage(
     onEnterBehaviorChange: (EnterBehavior) -> Unit = {},
     shortcutPlatform: ShortcutPlatform = ShortcutPlatform.Mac,
 ) {
-    SettingsFormFrame("常规", "settings-general-title") {
+    SettingsFormFrame(
+        title = "常规",
+        testTag = "settings-general-title",
+        subtitle = "设置应用语言和其他偏好",
+    ) {
         if (state.loading || state.saving || state.loadError != null || state.saveError != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (state.loading) GeneralStatus("正在读取常规设置…", "general-loading")
@@ -111,40 +97,79 @@ public fun SettingsGeneralPage(
                 state.loadError?.let { GeneralStatus(it, "general-load-error") }
                 state.saveError?.let { GeneralStatus(it, "general-save-error") }
                 if (state.loadError != null || state.saveError != null) {
-                    HarnessButton("重试", onRetry, enabled = !state.loading && !state.saving, testTag = "general-retry")
+                    CodexSettingsPillButton("重试", onRetry, enabled = !state.loading && !state.saving, testTag = "general-retry")
                 }
             }
         }
-        GeneralSection("权限", "settings-permissions", SettingsGeneralModel.permissions, state, onClosePolicyChange, onOpenPlugins,
-            onEnterBehaviorChange, shortcutPlatform)
-        GeneralSection("常规", "settings-preferences", SettingsGeneralModel.preferences, state, onClosePolicyChange, onOpenPlugins,
-            onEnterBehaviorChange, shortcutPlatform)
+        GeneralSection(
+            title = "权限",
+            tag = "settings-permissions",
+            rows = SettingsGeneralModel.permissions,
+            state = state,
+            onClosePolicyChange = onClosePolicyChange,
+            onOpenPlugins = onOpenPlugins,
+            onEnterBehaviorChange = onEnterBehaviorChange,
+            shortcutPlatform = shortcutPlatform,
+        )
+        GeneralSection(
+            title = "常规",
+            tag = "settings-preferences",
+            rows = SettingsGeneralModel.preferences,
+            state = state,
+            onClosePolicyChange = onClosePolicyChange,
+            onOpenPlugins = onOpenPlugins,
+            onEnterBehaviorChange = onEnterBehaviorChange,
+            shortcutPlatform = shortcutPlatform,
+        )
+        GeneralSection(
+            title = "编辑器",
+            tag = "settings-editor",
+            rows = SettingsGeneralModel.editor,
+            state = state,
+            onClosePolicyChange = onClosePolicyChange,
+            onOpenPlugins = onOpenPlugins,
+            onEnterBehaviorChange = onEnterBehaviorChange,
+            shortcutPlatform = shortcutPlatform,
+        )
     }
 }
 
 @Composable
 private fun GeneralSection(
-    title: String, tag: String, rows: List<SettingsGeneralRow>, state: GeneralSettingsState,
-    onClosePolicyChange: (CloseConfirmationPolicy) -> Unit, onOpenPlugins: (() -> Unit)?,
-    onEnterBehaviorChange: (EnterBehavior) -> Unit, shortcutPlatform: ShortcutPlatform,
+    title: String,
+    tag: String,
+    rows: List<SettingsGeneralRow>,
+    state: GeneralSettingsState,
+    onClosePolicyChange: (CloseConfirmationPolicy) -> Unit,
+    onOpenPlugins: (() -> Unit)?,
+    onEnterBehaviorChange: (EnterBehavior) -> Unit,
+    shortcutPlatform: ShortcutPlatform,
 ) {
     SettingsFormSection(title, titleTag = "$tag-title") {
         SettingsFormCard(Modifier.semantics { testTag = "$tag-card" }) {
             rows.forEachIndexed { index, row ->
                 SettingsRow(
-                    row = if (row.id == "plugins") row.copy(control = SettingsGeneralControl.Button) else row,
-                    showDivider = index > 0, state = state,
-                    onClosePolicyChange = onClosePolicyChange, onOpenPlugins = onOpenPlugins,
-                    onEnterBehaviorChange = onEnterBehaviorChange, shortcutPlatform = shortcutPlatform,
+                    row = row,
+                    showDivider = index > 0,
+                    state = state,
+                    onClosePolicyChange = onClosePolicyChange,
+                    onOpenPlugins = onOpenPlugins,
+                    onEnterBehaviorChange = onEnterBehaviorChange,
+                    shortcutPlatform = shortcutPlatform,
                 )
             }
+            HorizontalDivider(thickness = 1.dp, color = HarnessTokens.Colors.BorderSubtle)
         }
     }
 }
+
 @Composable
 private fun GeneralStatus(text: String, tag: String) {
-    HarnessText(text, color = HarnessTokens.Colors.TextMuted,
-        modifier = Modifier.semantics { testTag = tag })
+    HarnessText(
+        text,
+        color = HarnessTokens.Colors.TextMuted,
+        modifier = Modifier.semantics { testTag = tag },
+    )
 }
 
 @Composable
@@ -157,99 +182,63 @@ private fun SettingsRow(
     onEnterBehaviorChange: (EnterBehavior) -> Unit,
     shortcutPlatform: ShortcutPlatform,
 ) {
-    if (showDivider) HorizontalDivider(
-        color = HarnessTokens.Colors.BorderSubtle,
-    )
+    if (showDivider) {
+        HorizontalDivider(thickness = 1.dp, color = HarnessTokens.Colors.BorderSubtle)
+    }
     val control: @Composable () -> Unit = {
         val tag = "settings-general-control-" + row.id
         when (row.control) {
             SettingsGeneralControl.Toggle -> HarnessSwitch(
-                checked = false, onCheckedChange = {}, enabled = false,
-                contentDescription = row.title, testTag = tag,
+                checked = false,
+                onCheckedChange = {},
+                enabled = false,
+                contentDescription = row.title,
+                testTag = tag,
             )
-            SettingsGeneralControl.Dropdown -> {
-                if (row.id == "confirm-close") GeneralClosePolicyMenu(state, onClosePolicyChange, tag)
-                else if (row.id == "enter-behavior")
-                    GeneralEnterBehaviorMenu(state, shortcutPlatform, onEnterBehaviorChange, tag)
-                else HarnessSelectTrigger(
-                    text = if (row.id == "language") "中文" else "尚未配置",
-                    onClick = {}, enabled = false, testTag = tag,
+            SettingsGeneralControl.Dropdown -> when (row.id) {
+                "confirm-close" -> SettingsFormSelect(
+                    value = state.settings.closeConfirmation,
+                    options = CloseConfirmationPolicy.entries,
+                    label = { it.label },
+                    enabled = state.closePolicyCanEdit,
+                    testTag = tag,
+                    menuWidth = 220.dp,
+                    optionTag = { "menu:${it.name}" },
+                    onSelect = onClosePolicyChange,
+                )
+                "enter-behavior" -> SettingsFormSelect(
+                    value = state.settings.enterBehavior,
+                    options = EnterBehavior.entries,
+                    label = { it.label(shortcutPlatform) },
+                    enabled = state.canEdit,
+                    testTag = tag,
+                    menuWidth = 240.dp,
+                    optionTag = { "menu:${it.name}" },
+                    onSelect = onEnterBehaviorChange,
+                )
+                else -> HarnessSelectTrigger(
+                    text = if (row.id == "language") "自动检测" else "Default app",
+                    onClick = {},
+                    enabled = false,
+                    testTag = tag,
                 )
             }
-            SettingsGeneralControl.Button -> HarnessButton(
-                text = when (row.id) { "plugins" -> "管理插件"; "task-folder" -> "更改"; else -> "查看" },
+            SettingsGeneralControl.Button -> CodexSettingsPillButton(
+                text = when (row.id) {
+                    "plugins" -> "管理插件"
+                    "task-folder" -> "更改"
+                    else -> "查看"
+                },
                 onClick = { if (row.id == "plugins") onOpenPlugins?.invoke() },
                 enabled = row.id == "plugins" && onOpenPlugins != null,
-                variant = HarnessButtonVariant.Secondary, size = HarnessControlSize.Compact, testTag = tag,
+                testTag = tag,
             )
-            SettingsGeneralControl.Segmented -> Row(
-                Modifier.height(28.dp).clip(RoundedCornerShape(HarnessTokens.Corners.Medium))
-                    .background(HarnessTokens.Colors.SurfaceSecondary).semantics { testTag = tag },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf("bottom" to "底部", "right" to "右侧").forEach { (key, label) ->
-                    HarnessButton(label, {}, enabled = false, variant = HarnessButtonVariant.Ghost,
-                        size = HarnessControlSize.Compact, testTag = "$tag-$key")
-                }
-            }
         }
     }
     SettingsFormRow(
-        label = row.title, description = row.description,
+        label = row.title,
+        description = row.description.takeIf { it.isNotBlank() },
         modifier = Modifier.semantics { testTag = "settings-general-row-" + row.id },
         control = control,
-    )
-}
-@Composable
-private fun GeneralClosePolicyMenu(
-    state: GeneralSettingsState,
-    onSelect: (CloseConfirmationPolicy) -> Unit,
-    testTag: String,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    HarnessMenu(
-        expanded = expanded && state.closePolicyCanEdit,
-        entries = CloseConfirmationPolicy.entries.map { policy ->
-            HarnessMenuEntry.Item(key = policy.name, text = policy.label,
-                selected = policy == state.settings.closeConfirmation, enabled = state.closePolicyCanEdit)
-        },
-        onExpandedChange = { expanded = it && state.closePolicyCanEdit },
-        onSelect = { key -> onSelect(CloseConfirmationPolicy.valueOf(key)) },
-        anchor = { toggle ->
-            HarnessSelectTrigger(
-                text = state.settings.closeConfirmation.label,
-                onClick = toggle, enabled = state.closePolicyCanEdit,
-                state = if (state.saving) HarnessControlState.Loading else HarnessControlState.Normal,
-                testTag = testTag,
-            )
-        },
-    )
-}
-
-/** SET-10: one of the three Codex enter modes; the composer reads the saved value directly. */
-@Composable
-private fun GeneralEnterBehaviorMenu(
-    state: GeneralSettingsState,
-    platform: ShortcutPlatform,
-    onSelect: (EnterBehavior) -> Unit,
-    testTag: String,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    HarnessMenu(
-        expanded = expanded && state.canEdit,
-        entries = EnterBehavior.entries.map { behavior ->
-            HarnessMenuEntry.Item(key = behavior.name, text = behavior.label(platform),
-                selected = behavior == state.settings.enterBehavior, enabled = state.canEdit)
-        },
-        onExpandedChange = { expanded = it && state.canEdit },
-        onSelect = { key -> onSelect(EnterBehavior.valueOf(key)) },
-        anchor = { toggle ->
-            HarnessSelectTrigger(
-                text = state.settings.enterBehavior.label(platform),
-                onClick = toggle, enabled = state.canEdit,
-                state = if (state.saving) HarnessControlState.Loading else HarnessControlState.Normal,
-                testTag = testTag,
-            )
-        },
     )
 }

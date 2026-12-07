@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -263,6 +264,7 @@ public fun HarnessMenu(
         expanded = expanded && enabled, onDismissRequest = { onExpandedChange(false) }, onExpandedChange = onExpandedChange,
         anchor = anchor, modifier = modifier, side = side, align = align, sideOffset = sideOffset,
         popupModifier = popupModifier, popupWidth = popupWidth, popupMaxHeight = popupMaxHeight,
+        popupShape = 16.dp, popupBorder = HarnessTokens.Colors.BorderSubtle, popupBorderWidth = 0.5.dp, popupShadow = 10.dp,
     ) {
         val popupAlive = remember { mutableStateOf(true) }
         DisposableEffect(popupAlive) {
@@ -274,9 +276,11 @@ public fun HarnessMenu(
         val rowFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
         val hasSubmenus = remember(model) { model.entries.any { it is HarnessMenuEntry.Item && it.children.isNotEmpty() } }
         var hoveredKey by remember { mutableStateOf<String?>(null) }
+        var keyboardNavActive by remember { mutableStateOf(false) }
         LaunchedEffect(expanded, model) {
             submenuKey = null
             hoveredKey = null
+            keyboardNavActive = false
             activeKey = model.topLevelSelectable(activeKey)?.takeIf { it.children.isEmpty() }?.key
                 ?: model.navigate(null, HarnessNavigation.First)
             if (activeKey == null && isHeaderInputFocused == null) focus.requestFocus()
@@ -303,6 +307,7 @@ public fun HarnessMenu(
                         if (event.type == KeyEventType.KeyDown) {
                             if (direction != null) {
                                 hoveredKey = null
+                                keyboardNavActive = true
                                 activeKey = if (submenuKey != null) {
                                     val children = model.selectable(submenuKey)?.children.orEmpty()
                                     navigateHarnessKeys(children.filter { it.interactive }.map { it.key }, activeKey, direction)
@@ -314,12 +319,14 @@ public fun HarnessMenu(
                                 val item = model.selectable(key)
                                 if (item?.children?.isNotEmpty() == true) {
                                     hoveredKey = null
+                                    keyboardNavActive = true
                                     submenuKey = key
                                     activeKey = item.children.firstOrNull { it.interactive }?.key ?: key
                                 } else if (activate) select(key, popupAlive)
                             }
                             if (closeChild) {
                                 hoveredKey = null
+                                keyboardNavActive = true
                                 activeKey = submenuKey
                                 submenuKey = null
                             }
@@ -367,6 +374,7 @@ public fun HarnessMenu(
                                     awaitPointerEventScope {
                                         while (true) {
                                             if (awaitPointerEvent().type == PointerEventType.Enter) {
+                                                keyboardNavActive = false
                                                 if (entry.interactive) {
                                                     hoveredKey = key
                                                     onItemHover?.invoke(key)
@@ -382,19 +390,55 @@ public fun HarnessMenu(
                                 .focusRequester(itemFocus),
                             state = HarnessButtonState(entry.enabled, entry.selected, entry.state),
                             variant = HarnessButtonVariant.Ghost, tag = entry.testTag,
-                            highlighted = activeKey == key || hoveredKey == key || submenuKey == key,
+                            radius = 12.dp,
+                            showFocusBorder = false,
+                            showSelectedBackground = false,
+                            highlighted = (keyboardNavActive && activeKey == key) || hoveredKey == key || submenuKey == key,
                         ) { color ->
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = HarnessTokens.Spacing.Two,
-                                    vertical = if (wrapLabels) HarnessTokens.Spacing.Two else 0.dp),
+                                    vertical = if (wrapLabels) 5.dp else 0.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Two),
                             ) {
                                 if (entry.state == HarnessControlState.Loading) HarnessProgress(color)
-                                if (entry.selected) HarnessText("✓", color = color)
-                                HarnessText(entry.text, Modifier.weight(1f), color = if (entry.destructive && entry.enabled) HarnessTokens.Colors.Danger else color,
-                                    maxLines = if (wrapLabels) Int.MAX_VALUE else 1)
+                                entry.icon?.let { icon ->
+                                    HarnessIcon(
+                                        icon,
+                                        size = 15.dp,
+                                        tint = if (entry.destructive && entry.enabled) HarnessTokens.Colors.Danger else color,
+                                    )
+                                }
+                                if (entry.secondaryText != null) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                        HarnessText(
+                                            entry.text,
+                                            color = if (entry.destructive && entry.enabled) HarnessTokens.Colors.Danger else color,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                        HarnessText(
+                                            entry.secondaryText,
+                                            color = HarnessTokens.Colors.TextMuted,
+                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                } else {
+                                    HarnessText(
+                                        entry.text,
+                                        Modifier.weight(1f),
+                                        color = if (entry.destructive && entry.enabled) HarnessTokens.Colors.Danger else color,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                        maxLines = if (wrapLabels) Int.MAX_VALUE else 1,
+                                    )
+                                }
                                 entry.shortcut?.let { HarnessText(it, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1) }
+                                if (entry.selected) {
+                                    HarnessIcon(HarnessIconName.Check, size = 16.dp, tint = HarnessTokens.Colors.Text.copy(alpha = 0.78f))
+                                }
                                 if (entry.children.isNotEmpty()) HarnessText("›", color = color)
                             }
                         }

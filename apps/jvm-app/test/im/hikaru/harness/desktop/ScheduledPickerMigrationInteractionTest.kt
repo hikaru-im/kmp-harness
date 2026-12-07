@@ -109,6 +109,8 @@ class ScheduledPickerMigrationInteractionTest {
                     pointer("$tag-option:$index")
                     onNodeWithTag("$tag-menu").assertDoesNotExist()
                 }
+                reveal("scheduled-content-scroll", "scheduled-advanced-toggle")
+                pointer("scheduled-advanced-toggle")
                 choose("scheduled-target", 1)
                 waitUntil(timeoutMillis = 10_000) { fixture.repository.state.value.draft?.target == fixture.context.targets[1] }
                 assertNull(fixture.repository.state.value.draft?.model)

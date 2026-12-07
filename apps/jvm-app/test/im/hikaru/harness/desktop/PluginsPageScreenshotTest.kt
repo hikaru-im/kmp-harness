@@ -40,8 +40,7 @@ class PluginsPageScreenshotTest {
 
     @Test fun captureCompactDetailAndLongReaders() = capture(listOf(Case.Detail, Case.LongValues))
 
-    @Test fun captureRegistrationValidationAndRemovalDialogs() = capture(listOf(Case.Registration,
-        Case.InvalidRegistration, Case.Removal))
+    @Test fun captureRemovalDialog() = capture(listOf(Case.Removal))
 
     @Test fun captureLongListEndAfterMouseWheel() = capture(listOf(Case.LongList))
 
@@ -58,28 +57,25 @@ class PluginsPageScreenshotTest {
                     when (case) {
                         Case.List -> {
                             onNodeWithTag("installed-plugin-display-0").assertIsDisplayed()
+                            onNodeWithTag("plugins-marketplace-tab-public").assertIsDisplayed()
                             val search = onNodeWithTag("plugins-search").fetchSemanticsNode().boundsInRoot
-                            // The page's own frame leaves less than 600dp at the compact capture, so
-                            // the search field switches to its 440dp compact cap there.
                             assertTrue(search.width <= if (width == 600) 441f else 321f,
                                 "Search must retain a bounded width: $search")
                         }
-                        Case.Empty -> onNodeWithText("尚无已登记插件").assertIsDisplayed()
+                        Case.Empty -> onNodeWithTag("plugins-empty-state").assertIsDisplayed()
                         Case.Loading -> {
                             onNodeWithText("正在读取插件信息…").assertIsDisplayed()
-                            onNodeWithTag("plugins-add-local").assertIsNotEnabled()
                             onNodeWithTag("plugins-search").assertIsNotEnabled()
                             onNodeWithTag("plugins-refresh").assertIsNotEnabled()
                         }
                         Case.Failure, Case.SavedRefreshFailure -> {
                             onNodeWithText("Test plugin read failed").assertIsDisplayed()
-                            onNodeWithText("尚无已登记插件").assertDoesNotExist()
+                            onNodeWithTag("plugins-empty-state").assertDoesNotExist()
                             if (case == Case.Failure) {
                                 onNodeWithText("重试").assertExists()
                                 onNodeWithText("Retry").assertDoesNotExist()
                             }
                             onNodeWithTag("plugins-search").assertIsNotEnabled()
-                            onNodeWithTag("plugins-add-local").assertIsNotEnabled()
                             if (case == Case.SavedRefreshFailure) {
                                 onNodeWithTag("harness-toast-info").assertExists()
                                 onNodeWithTag("harness-toast-error").assertIsDisplayed()
@@ -89,24 +85,18 @@ class PluginsPageScreenshotTest {
                             onNodeWithText("插件服务不可用").assertIsDisplayed()
                             onNodeWithTag("plugins-refresh").assertIsNotEnabled()
                             onNodeWithTag("plugins-search").assertIsNotEnabled()
-                            onNodeWithTag("plugins-add-local").assertDoesNotExist()
                         }
                         Case.ReadOnly -> {
                             onNodeWithTag("plugins-add-local").assertDoesNotExist()
                             onNodeWithTag("plugins-search").assertIsEnabled()
                         }
-                        Case.Registration, Case.InvalidRegistration, Case.Removal -> {
-                            val confirmTag = if (case == Case.Removal) "plugin-remove-confirm" else "plugin-register-confirm"
-                            val cancelTag = if (case == Case.Removal) "plugin-remove-cancel" else "plugin-register-cancel"
-                            val confirm = onNodeWithTag(confirmTag).assertIsDisplayed()
-                            if (case == Case.InvalidRegistration) confirm.assertIsNotEnabled() else confirm.assertIsEnabled()
-                            onNodeWithTag(cancelTag).assertIsDisplayed().assertIsEnabled()
-                            if (case == Case.Removal) {
-                                onNodeWithTag("plugin-remove-name", useUnmergedTree = true)
-                                    .assertTextEquals(PluginsPageDisplayData.longName)
-                                onNodeWithTag("plugin-remove-source", useUnmergedTree = true)
-                                    .assertTextEquals(PluginsPageDisplayData.longPath)
-                            } else onNodeWithTag("plugin-local-directory").assertIsDisplayed()
+                        Case.Removal -> {
+                            onNodeWithTag("plugin-remove-confirm").assertIsDisplayed().assertIsEnabled()
+                            onNodeWithTag("plugin-remove-cancel").assertIsDisplayed().assertIsEnabled()
+                            onNodeWithTag("plugin-remove-name", useUnmergedTree = true)
+                                .assertTextEquals(PluginsPageDisplayData.longName)
+                            onNodeWithTag("plugin-remove-source", useUnmergedTree = true)
+                                .assertTextEquals(PluginsPageDisplayData.longPath)
                         }
                         Case.LongList -> {
                             pluginsPageWheelTo("plugin-inventory-list", "installed-plugin-display-23")
@@ -181,24 +171,58 @@ class PluginsPageScreenshotTest {
                 skills = PluginSkillsState.Available(listOf(PluginSkillSummary("Review", "Read source before editing."))),
                 apps = PluginAppsState.Unavailable("此本地服务消费 Skills 文本；Apps 尚未接入。"))))
         }
+        fun withCatalog(state: InstalledPluginsState): InstalledPluginsState {
+            val installed = (state.list as? PluginLoadState.Success)?.value.orEmpty()
+            val marketplaceId = PluginMarketplaceId("public")
+            val catalogPlugins = installed.map { plugin ->
+                CatalogPlugin(
+                    id = plugin.id,
+                    name = plugin.name,
+                    marketplaceId = marketplaceId,
+                    source = PluginSource.Marketplace(marketplaceId, plugin.source ?: plugin.name),
+                    installed = true,
+                    enabled = plugin.enabled,
+                    availability = PluginAvailability.Installed,
+                    ui = plugin.ui ?: PluginInterface(
+                        displayName = plugin.name,
+                        shortDescription = plugin.description,
+                        category = "Developer Tools",
+                    ),
+                )
+            }
+            return state.copy(
+                hasMarketplaceAdapter = true,
+                catalog = PluginLoadState.Success(
+                    PluginCatalogSnapshot(
+                        marketplaces = listOf(
+                            PluginMarketplace(
+                                id = marketplaceId,
+                                name = "public",
+                                displayName = "公开",
+                                source = PluginMarketplaceSource.Remote("https://example.invalid/marketplace"),
+                                plugins = catalogPlugins,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
         return when (case) {
-            Case.List -> base
+            Case.List -> withCatalog(base)
             Case.Empty -> base.copy(list = PluginLoadState.Success(emptyList()))
             Case.Loading -> base.copy(list = PluginLoadState.Loading, revision = PluginLoadState.Loading)
             Case.Failure -> base.copy(list = failure, revision = PluginLoadState.NotLoaded)
             Case.Unavailable -> base.copy(hasReadAdapter = false, hasManagementAdapter = false,
                 list = PluginLoadState.Unavailable(PluginUnavailableReason.PluginServiceNotExposed), revision = PluginLoadState.NotLoaded)
-            Case.ReadOnly -> base.copy(hasManagementAdapter = false, revision = PluginLoadState.NotLoaded)
+            Case.ReadOnly -> withCatalog(base.copy(hasManagementAdapter = false, revision = PluginLoadState.NotLoaded))
             Case.SavedRefreshFailure -> base.copy(list = failure, revision = PluginLoadState.NotLoaded,
                 mutationReceipt = PluginMutationReceipt("test-revision"), managementNotice = "已添加本地插件登记，默认停用。")
             Case.Detail -> detail
             Case.LongValues -> PluginsPageDisplayData.detailState().copy(
                 detail = PluginLoadState.Success(PluginsPageDisplayData.detail(
                     PluginsPageDisplayData.longPlugin.copy(source = longSource))))
-            Case.Registration -> base.copy(registrationDirectory = PluginsPageDisplayData.longPath)
-            Case.InvalidRegistration -> base.copy(registrationDirectory = "relative/source")
             Case.Removal -> PluginsPageDisplayData.detailState().copy(removeConfirmation = PluginsPageDisplayData.longPlugin)
-            Case.LongList -> PluginsPageDisplayData.state(24)
+            Case.LongList -> withCatalog(PluginsPageDisplayData.state(24))
         }
     }
 
@@ -211,8 +235,7 @@ class PluginsPageScreenshotTest {
     private enum class Case(val slug: String, val detail: Boolean = false, val dialog: Boolean = false) {
         List("list"), Empty("empty"), Loading("loading"), Failure("failure"), Unavailable("unavailable"),
         ReadOnly("readonly"), SavedRefreshFailure("saved-refresh-failure"), Detail("detail", true),
-        LongValues("long-values", true), Registration("registration", dialog = true),
-        InvalidRegistration("registration-invalid", dialog = true), Removal("removal", true, true),
+        LongValues("long-values", true), Removal("removal", true, true),
         LongList("list-end"),
     }
 

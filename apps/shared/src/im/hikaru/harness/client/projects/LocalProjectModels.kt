@@ -37,12 +37,38 @@ public data class LocalProjectRoot(val path: String) {
 public data class LocalProject(
     val id: LocalProjectId, val name: String, val owner: LocalProjectOwner,
     val roots: List<LocalProjectRoot>,
+    val pinned: Boolean = false,
+    val updatedAtEpochMillis: Long = 0L,
 ) {
-    init { require(name.isNotBlank()); require(roots.size == 1) { "Only one confirmed root is supported" } }
+    init {
+        require(name.isNotBlank())
+        require(roots.isNotEmpty()) { "At least one confirmed root is required" }
+        require(roots.distinct().size == roots.size) { "Duplicate project roots are not allowed" }
+        require(updatedAtEpochMillis >= 0L)
+    }
+    public val primaryRoot: LocalProjectRoot get() = roots.first()
 }
 
 @Serializable
-public data class CreateLocalProject(val requestId: String, val name: String, val directory: String)
+public data class CreateLocalProject(
+    val requestId: String,
+    val name: String,
+    val directory: String = "",
+    val directories: List<String> = if (directory.isNotBlank()) listOf(directory) else emptyList(),
+) {
+    public constructor(requestId: String, name: String, directories: List<String>) :
+        this(requestId, name, directories.firstOrNull().orEmpty(), directories)
+
+    public val normalizedDirectories: List<String>
+        get() = directories.ifEmpty { if (directory.isNotBlank()) listOf(directory) else emptyList() }
+}
+
+@Serializable
+public data class UpdateLocalProject(
+    val id: LocalProjectId,
+    val name: String,
+    val directories: List<String>,
+)
 
 /** Receipt is durable: an ambiguous write can be retried without making another project. */
 @Serializable
@@ -57,8 +83,11 @@ public data class LocalProjectSnapshot(
     val projects: List<LocalProject> = emptyList(),
     val memberships: List<LocalProjectMembership> = emptyList(),
     val createReceipts: List<LocalProjectCreateReceipt> = emptyList(),
+    val trustedDirectories: List<String> = emptyList(),
 ) {
     public fun project(id: LocalProjectId): LocalProject? = projects.firstOrNull { it.id == id }
+    public fun isDirectoryTrusted(path: String): Boolean =
+        path in trustedDirectories || projects.any { project -> project.roots.any { it.path == path } }
 }
 
 public enum class LocalProjectUnavailableReason {
@@ -100,7 +129,7 @@ public sealed interface LocalProjectRootResult {
 }
 
 public enum class LocalProjectsPhase { Unbound, Loading, Ready, Empty, Error, Unavailable, Unsupported, AccessDenied }
-public enum class LocalProjectMutation { Create, BindDirectory, AttachSession }
+public enum class LocalProjectMutation { Create, Update, Pin, Remove, BindDirectory, AttachSession }
 
 public data class LocalProjectsState(
     val binding: LocalProjectBinding? = null, val phase: LocalProjectsPhase = LocalProjectsPhase.Unbound,

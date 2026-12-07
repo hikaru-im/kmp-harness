@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 
 public class DesktopProjectFileSearch(private val projects: LocalProjectRepository) : ProjectFileSearch {
     private suspend fun root(target: ProjectFileSearchTarget): Path {
-        val result = projects.validateRoot(target.binding, target.project.id, target.project.roots.single())
+        val result = projects.validateRoot(target.binding, target.project.id, target.project.primaryRoot)
         check(result is LocalProjectRootResult.Ready) { "项目目录不可访问，请刷新项目后重试。" }
         return Path.of(result.target.root.path).toRealPath()
     }

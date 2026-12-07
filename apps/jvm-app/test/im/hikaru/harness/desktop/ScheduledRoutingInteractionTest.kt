@@ -37,7 +37,7 @@ class ScheduledRoutingInteractionTest {
             onNodeWithTag("scheduled-run-now").assertIsNotEnabled()
             onNodeWithTag("scheduled-edit").performScrollTo().performClick()
             onNodeWithTag("scheduled-prompt").performTextReplacement("Updated persistent prompt")
-            onNodeWithTag("scheduled-save").performScrollTo().performClick()
+            onNodeWithTag("scheduled-save").assertIsDisplayed().performClick()
             // Saving writes through DesktopScheduledStore on Dispatchers.IO, which the Compose test
             // clock does not track, so the detail only returns once the commit lands.
             waitUntil(timeoutMillis = 10_000) {

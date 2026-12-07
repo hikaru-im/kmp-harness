@@ -148,20 +148,33 @@ public class DesktopLocalProjectStore(path: Path) {
     private fun snapshotError(snapshot: LocalProjectSnapshot): String? {
         if (snapshot.revision < 0 || snapshot.owner.hostId.value.isBlank()) return "owner/revision"
         if (snapshot.projects.distinctBy { it.id }.size != snapshot.projects.size) return "duplicate project"
-        if (snapshot.projects.any { it.owner != snapshot.owner || it.name.isBlank() || it.roots.size != 1 ||
-                !absoluteNormal(it.roots.single().path) }) return "project/root"
+        if (snapshot.projects.any {
+                it.owner != snapshot.owner || it.name.isBlank() || it.roots.isEmpty() ||
+                    it.roots.distinct().size != it.roots.size ||
+                    it.roots.any { root -> !absoluteNormal(root.path) } ||
+                    it.updatedAtEpochMillis < 0L
+            }
+        ) return "project/root"
+        if (snapshot.trustedDirectories.distinct().size != snapshot.trustedDirectories.size ||
+            snapshot.trustedDirectories.any { !absoluteNormal(it) }
+        ) return "trustedDirectories"
         if (snapshot.memberships.distinctBy { it.session.id }.size != snapshot.memberships.size) return "duplicate session"
         if (snapshot.memberships.any { snapshot.project(it.projectId) == null || it.session.createdAt < 0 ||
                 it.session.cwd?.let(::absolutePath) != true }) return "membership"
         if (snapshot.createReceipts.distinctBy { it.request.requestId }.size != snapshot.createReceipts.size) return "duplicate receipt"
-        if (snapshot.createReceipts.any { snapshot.project(it.projectId) == null || it.request.requestId.isBlank() ||
-                it.request.name.isBlank() || !absolutePath(it.request.directory) }) return "receipt"
+        if (snapshot.createReceipts.any {
+                it.request.requestId.isBlank() || it.request.name.isBlank() ||
+                    it.request.normalizedDirectories.isEmpty() ||
+                    it.request.normalizedDirectories.any { dir -> !absolutePath(dir) }
+            }
+        ) return "receipt"
         return null
     }
 
     private fun validTransition(old: LocalProjectSnapshot, next: LocalProjectSnapshot): Boolean =
-        old.projects.all { project -> next.project(project.id)?.let { it.owner == project.owner && it.name == project.name } == true } &&
-            old.memberships.all { it in next.memberships } && old.createReceipts.all { it in next.createReceipts }
+        old.projects.all { project -> next.project(project.id)?.let { it.owner == project.owner } ?: true } &&
+            old.memberships.all { membership -> next.project(membership.projectId) == null || membership in next.memberships } &&
+            old.createReceipts.all { it in next.createReceipts }
 
     private fun absoluteNormal(value: String): Boolean = try {
         val path = Path.of(value)

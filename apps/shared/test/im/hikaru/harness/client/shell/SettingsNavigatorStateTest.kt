@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class SettingsNavigatorStateTest {
     @Test
     fun visibleRowsMatchTheConfirmedScope() {
-        assertEquals(listOf("个人", "集成", "编码"), SettingsNavigatorModel.groups.map { it.heading })
+        assertEquals(listOf("应用", "集成", "编码"), SettingsNavigatorModel.groups.map { it.heading })
         assertEquals(
             listOf("general", "appearance", "models", "keyboard-shortcuts", "plugins", "connections", "git", "worktrees"),
             SettingsNavigatorModel.allItems.map { it.slug },
@@ -37,8 +37,8 @@ class SettingsNavigatorStateTest {
     fun eachRowHasADistinctDestinationAndSelectionRoundTrips() {
         val items = SettingsNavigatorModel.allItems
         assertEquals(items.size, items.map { it.toPageId() }.toSet().size)
-        assertEquals(PageId.Plugins, SettingsNavigatorModel.item("plugins")!!.toPageId())
-        items.filterNot { it.slug == "plugins" }.forEach { item ->
+        assertEquals(PageId.Settings(SettingsSection.Plugins), SettingsNavigatorModel.item("plugins")!!.toPageId())
+        items.forEach { item ->
             val page = item.toPageId() as PageId.Settings
             assertEquals(item.slug, page.section.navigatorSlug())
         }

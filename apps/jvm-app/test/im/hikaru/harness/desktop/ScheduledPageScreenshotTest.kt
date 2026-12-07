@@ -27,8 +27,9 @@ class ScheduledPageScreenshotTest {
     @Test fun captureLandingAndReadAvailability() = capture(listOf(Case.Landing, Case.Empty, Case.Loading,
         Case.Error, Case.Disconnected, Case.Unbound))
 
-    @Test fun captureDetailEditorSavingAndRunEvidence() = capture(listOf(Case.Detail, Case.Editor,
-        Case.Saving, Case.Unknown, Case.Confirmed, Case.SaveFailure, Case.Durability, Case.MissingCatalog))
+    @Test fun captureDetailEditorSavingAndRunEvidence() = capture(listOf(Case.Detail, Case.Create, Case.CreateAdvanced,
+        Case.RepeatMenu, Case.Editor, Case.Saving, Case.Unknown, Case.Confirmed, Case.SaveFailure, Case.Durability,
+        Case.MissingCatalog))
 
     @Test fun captureLongValuesBoundedMenusAndIndependentNavigatorList() =
         capture(listOf(Case.LongFields, Case.ManyTasks, Case.TargetMenu, Case.ModelMenu))
@@ -39,11 +40,13 @@ class ScheduledPageScreenshotTest {
         assertTrue(directory.isDirectory || directory.mkdirs())
         for (case in cases) for ((width, height) in listOf(1440 to 900, 600 to 800))
             for ((themeName, theme) in listOf("light" to HarnessThemeMode.Light, "dark" to HarnessThemeMode.Dark)) {
-                ScheduledPageTestSupport(taskCount = when (case) { Case.Empty -> 0; Case.ManyTasks -> 24; else -> 2 },
+                ScheduledPageTestSupport(taskCount = when (case) { Case.Empty, Case.Create, Case.CreateAdvanced, Case.RepeatMenu -> 0; Case.ManyTasks -> 24; else -> 2 },
                     longFields = case in listOf(Case.LongFields, Case.TargetMenu, Case.ModelMenu),
-                    includeRuns = case !in listOf(Case.Detail, Case.Editor, Case.Saving, Case.LongFields,
-                        Case.TargetMenu, Case.ModelMenu, Case.SaveFailure, Case.Durability, Case.MissingCatalog),
-                    loading = case == Case.Loading, readError = case == Case.Error).use { f ->
+                    includeRuns = case !in listOf(Case.Detail, Case.Create, Case.CreateAdvanced, Case.RepeatMenu,
+                        Case.Editor, Case.Saving, Case.LongFields, Case.TargetMenu, Case.ModelMenu,
+                        Case.SaveFailure, Case.Durability, Case.MissingCatalog),
+                    loading = case == Case.Loading, readError = case == Case.Error,
+                    singleTarget = case in listOf(Case.Create, Case.CreateAdvanced, Case.RepeatMenu)).use { f ->
                     configure(case, f)
                     runSkikoComposeUiTest(size = Size(width.toFloat(), height.toFloat())) {
                         setContent { ScheduledPageTestSurface(f.repository, theme, onOpenRun = {}) }
@@ -69,11 +72,8 @@ class ScheduledPageScreenshotTest {
                         save("viewport")
                         when (case) {
                             Case.Landing, Case.Empty -> {
-                                onNodeWithTag("scheduled-landing-clock").assertExists()
-                                if (width == 600) {
-                                    onNodeWithTag("scheduled-template:review").performScrollTo().assertIsDisplayed()
-                                    save("templates-bottom", scrollTarget = "scheduled-template:review")
-                                }
+                                onNodeWithTag("scheduled-landing-icon").assertExists()
+                                onNodeWithTag("scheduled-landing-new-task").assertIsDisplayed()
                             }
                             Case.Loading, Case.Error -> {
                                 onNodeWithTag("scheduled-empty").assertDoesNotExist()
@@ -95,20 +95,36 @@ class ScheduledPageScreenshotTest {
                                     onNodeWithTag("scheduled-blocked-runs").performScrollTo().assertIsDisplayed()
                                 }
                             }
+                            Case.Create -> {
+                                onNodeWithTag("scheduled-editor").assertTextEquals("设置定时任务")
+                                onNodeWithTag("scheduled-name").assertDoesNotExist()
+                                onNodeWithTag("scheduled-save").assertIsNotEnabled()
+                            }
+                            Case.CreateAdvanced -> {
+                                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
+                                onNodeWithTag("scheduled-notification").assertIsDisplayed()
+                                onNodeWithTag("scheduled-new-chat").assertIsDisplayed()
+                                onNodeWithTag("scheduled-model").assertIsDisplayed()
+                                onNodeWithTag("scheduled-reasoning-effort").assertIsDisplayed()
+                                save("advanced-open", scrollTarget = "scheduled-reasoning-effort")
+                            }
+                            Case.RepeatMenu -> {
+                                onNodeWithTag("scheduled-frequency").scheduledMouseClick()
+                                onNodeWithTag("scheduled-frequency-menu").assertIsDisplayed()
+                                save("menu-anchor", scrollTarget = "scheduled-frequency")
+                                save("menu-popup", "scheduled-frequency-menu", "scheduled-frequency")
+                            }
                             Case.Editor, Case.Saving, Case.LongFields, Case.SaveFailure, Case.MissingCatalog -> {
-                                onNodeWithTag("scheduled-save").performScrollTo().assertIsDisplayed()
+                                onNodeWithTag("scheduled-save").assertIsDisplayed()
                                 save("editor-actions", scrollTarget = "scheduled-save")
-                                if (case == Case.Saving || case == Case.MissingCatalog) onNodeWithTag("scheduled-save").assertIsNotEnabled()
+                                if (case == Case.Editor || case == Case.Saving || case == Case.MissingCatalog) {
+                                    onNodeWithTag("scheduled-save").assertIsNotEnabled()
+                                }
                                 if (case == Case.LongFields) {
-                                    for (tag in listOf("scheduled-target-value", "scheduled-model-value")) {
-                                        onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
-                                        save(tag + "-start", scrollTarget = tag)
-                                        val value = onNodeWithTag(tag)
-                                        value.performSemanticsAction(SemanticsActions.ScrollBy) { it(800f, 0f) }
-                                        val range = value.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
-                                        assertTrue(range.value() > 0f)
-                                        save(tag + "-scrolled", scrollTarget = tag + ":horizontal")
-                                    }
+                                    onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
+                                    onNodeWithTag("scheduled-target").performScrollTo().assertIsDisplayed()
+                                    onNodeWithTag("scheduled-model").performScrollTo().assertIsDisplayed()
+                                    save("advanced-long", scrollTarget = "scheduled-target")
                                 }
                             }
                             Case.ManyTasks -> {
@@ -121,6 +137,7 @@ class ScheduledPageScreenshotTest {
                             }
                             Case.TargetMenu, Case.ModelMenu -> {
                                 val tag = if (case == Case.TargetMenu) "scheduled-target" else "scheduled-model"
+                                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
                                 onNodeWithTag(tag).scheduledMouseClick()
                                 val bounds = onNodeWithTag(tag + "-menu").fetchSemanticsNode().boundsInRoot
                                 assertTrue(bounds.width <= width && bounds.height <= 281f)
@@ -139,6 +156,8 @@ class ScheduledPageScreenshotTest {
             Case.Disconnected -> { f.selectFirst(); f.repository.bind(f.scope, f.context, connected = false) }
             Case.Unbound -> f.repository.clear()
             Case.Detail, Case.Unknown, Case.Confirmed -> f.selectFirst()
+            Case.Create, Case.CreateAdvanced, Case.RepeatMenu ->
+                f.repository.beginCreateWithDefaults(im.hikaru.harness.desktop.scheduling.DesktopScheduleCalendar())
             Case.Editor, Case.LongFields, Case.TargetMenu, Case.ModelMenu -> f.beginEdit()
             Case.Saving -> f.startSaving()
             Case.SaveFailure -> {
@@ -170,8 +189,9 @@ class ScheduledPageScreenshotTest {
         }
     }
 
-    private enum class Case { Landing, Empty, Loading, Error, Disconnected, Unbound, Detail, Editor,
-        Saving, Unknown, Confirmed, SaveFailure, Durability, MissingCatalog, LongFields, ManyTasks, TargetMenu, ModelMenu }
+    private enum class Case { Landing, Empty, Loading, Error, Disconnected, Unbound, Detail, Create, CreateAdvanced,
+        RepeatMenu, Editor, Saving, Unknown, Confirmed, SaveFailure, Durability, MissingCatalog, LongFields, ManyTasks,
+        TargetMenu, ModelMenu }
 }
 
 @OptIn(ExperimentalTestApi::class)

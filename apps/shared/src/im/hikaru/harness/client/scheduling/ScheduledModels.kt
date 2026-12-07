@@ -36,6 +36,15 @@ public data class ScheduledModelRef(val providerId: String, val modelId: String)
 public enum class ScheduledWeekday { Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday }
 
 @Serializable
+public enum class ScheduledCustomUnit { Hourly, Daily, Weekly }
+
+@Serializable
+public enum class ScheduledNotificationPolicy { ImportantUpdates, FailuresOnly }
+
+@Serializable
+public enum class ScheduledReasoningEffort { Light, Medium, High, VeryHigh, Max, Ultra }
+
+@Serializable
 public sealed interface ScheduledRule {
     /** Exact duration anchored to an instant; independent of DST and local clock changes. */
     @Serializable @SerialName("hourly")
@@ -46,6 +55,16 @@ public sealed interface ScheduledRule {
     public data class Weekdays(val hour: Int, val minute: Int, val zoneId: String) : ScheduledRule
     @Serializable @SerialName("weekly")
     public data class Weekly(val day: ScheduledWeekday, val hour: Int, val minute: Int, val zoneId: String) : ScheduledRule
+    @Serializable @SerialName("custom")
+    public data class Custom(
+        val unit: ScheduledCustomUnit,
+        val interval: Int,
+        val day: ScheduledWeekday = ScheduledWeekday.Monday,
+        val hour: Int = 9,
+        val minute: Int = 0,
+        val zoneId: String = "UTC",
+        val anchorEpochMillis: Long = 0,
+    ) : ScheduledRule
 }
 
 @Serializable
@@ -63,6 +82,9 @@ public data class ScheduledTask(
      * (`automations.scheduled.detailUpdateTimestampWithLabel`) read it; a null never becomes a made-up time.
      */
     val updatedAt: Long? = null,
+    val notificationPolicy: ScheduledNotificationPolicy = ScheduledNotificationPolicy.ImportantUpdates,
+    val newChatPerRun: Boolean = false,
+    val reasoningEffort: ScheduledReasoningEffort = ScheduledReasoningEffort.High,
 )
 
 /** Tasks, occurrences and run evidence share one durable revision. */
@@ -77,7 +99,7 @@ public data class ScheduledSnapshot(
 /** These lists must come from the selected Host, not page fixtures or free-form ID fields. */
 public data class ScheduledValidationContext(val targets: List<ScheduledTarget>, val models: List<ScheduledModelRef>)
 
-public enum class ScheduledFrequency { Hourly, Daily, Weekdays, Weekly }
+public enum class ScheduledFrequency { Hourly, Daily, Weekdays, Weekly, Custom }
 
 /**
  * Ordering choice of the navigator's "筛选和排序任务" control (`automations.scheduled.table.sort`).
@@ -93,12 +115,25 @@ public data class ScheduledRuleDraft(
     val intervalHours: String = "1", val hour: String = "9", val minute: String = "0",
     val zoneId: String = "UTC", val day: ScheduledWeekday = ScheduledWeekday.Monday,
     val anchorEpochMillis: Long = 0,
+    val customUnit: ScheduledCustomUnit = ScheduledCustomUnit.Weekly,
+    val customInterval: String = "1",
 ) {
     public fun rule(): ScheduledRule? = when (frequency) {
         ScheduledFrequency.Hourly -> intervalHours.toIntOrNull()?.let { ScheduledRule.Hourly(it, anchorEpochMillis) }
         ScheduledFrequency.Daily -> wall { h, m -> ScheduledRule.Daily(h, m, zoneId.trim()) }
         ScheduledFrequency.Weekdays -> wall { h, m -> ScheduledRule.Weekdays(h, m, zoneId.trim()) }
         ScheduledFrequency.Weekly -> wall { h, m -> ScheduledRule.Weekly(day, h, m, zoneId.trim()) }
+        ScheduledFrequency.Custom -> {
+            val interval = customInterval.toIntOrNull() ?: return null
+            when (customUnit) {
+                ScheduledCustomUnit.Hourly -> {
+                    val m = minute.toIntOrNull() ?: return null
+                    ScheduledRule.Custom(customUnit, interval, day, 0, m, zoneId.trim(), anchorEpochMillis)
+                }
+                ScheduledCustomUnit.Daily, ScheduledCustomUnit.Weekly ->
+                    wall { h, m -> ScheduledRule.Custom(customUnit, interval, day, h, m, zoneId.trim(), anchorEpochMillis) }
+            }
+        }
     }
     private fun wall(create: (Int, Int) -> ScheduledRule): ScheduledRule? {
         val h = hour.toIntOrNull() ?: return null
@@ -112,12 +147,25 @@ public fun ScheduledRule.toDraft(): ScheduledRuleDraft = when (this) {
     is ScheduledRule.Daily -> ScheduledRuleDraft(ScheduledFrequency.Daily, hour = hour.toString(), minute = minute.toString(), zoneId = zoneId)
     is ScheduledRule.Weekdays -> ScheduledRuleDraft(ScheduledFrequency.Weekdays, hour = hour.toString(), minute = minute.toString(), zoneId = zoneId)
     is ScheduledRule.Weekly -> ScheduledRuleDraft(ScheduledFrequency.Weekly, hour = hour.toString(), minute = minute.toString(), zoneId = zoneId, day = day)
+    is ScheduledRule.Custom -> ScheduledRuleDraft(
+        frequency = ScheduledFrequency.Custom,
+        hour = hour.toString(),
+        minute = minute.toString(),
+        zoneId = zoneId,
+        day = day,
+        anchorEpochMillis = anchorEpochMillis,
+        customUnit = unit,
+        customInterval = interval.toString(),
+    )
 }
 
 public data class ScheduledDraft(
     val taskId: String, val expectedTaskRevision: Long?, val draftRevision: Long = 0,
     val name: String = "", val prompt: String = "", val target: ScheduledTarget? = null,
     val schedule: ScheduledRuleDraft = ScheduledRuleDraft(), val model: ScheduledModelRef? = null,
+    val notificationPolicy: ScheduledNotificationPolicy = ScheduledNotificationPolicy.ImportantUpdates,
+    val newChatPerRun: Boolean = false,
+    val reasoningEffort: ScheduledReasoningEffort = ScheduledReasoningEffort.High,
 )
 
 public enum class ScheduledLoadPhase { Unbound, NotLoaded, Loading, Ready, Error }

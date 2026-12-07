@@ -323,6 +323,7 @@ fun main(args: Array<String>) {
                     composerAttachmentPicker = ::chooseComposerAttachments,
                     composerAttachmentReader = DesktopComposerAttachmentReader,
                     localProjectRepository = localProjectRepository,
+                    localProjectDirectoryPicker = { im.hikaru.harness.desktop.projects.chooseLocalProjectDirectories() },
                     projectFileSearch = remember(localProjectRepository) {
                         im.hikaru.harness.desktop.projects.DesktopProjectFileSearch(localProjectRepository)
                     },

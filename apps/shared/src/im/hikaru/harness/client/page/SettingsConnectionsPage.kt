@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -17,24 +18,22 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import im.hikaru.contracts.harness.identity.HostDescription
-import im.hikaru.contracts.harness.protocol.ProtocolVersion
 import im.hikaru.contracts.harness.identity.HostId
+import im.hikaru.contracts.harness.protocol.ProtocolVersion
 import im.hikaru.harness.client.connection.ConnectionTransport
 import im.hikaru.harness.client.connection.ConnectionsPhase
 import im.hikaru.harness.client.connection.ConnectionsState
-import im.hikaru.harness.ui.foundation.HarnessButton
-import im.hikaru.harness.ui.foundation.HarnessButtonVariant
-import im.hikaru.harness.ui.foundation.HarnessControlSize
-import im.hikaru.harness.ui.foundation.HarnessControlState
 import im.hikaru.harness.ui.foundation.HarnessDialog
-import im.hikaru.harness.ui.foundation.HarnessEmptyState
 import im.hikaru.harness.ui.foundation.HarnessErrorState
+import im.hikaru.harness.ui.foundation.HarnessIconName
 import im.hikaru.harness.ui.foundation.HarnessLoadingState
 import im.hikaru.harness.ui.foundation.HarnessText
 import im.hikaru.harness.ui.foundation.HarnessTokens
@@ -60,97 +59,103 @@ public fun SettingsConnectionsPage(
     val refresh: () -> Unit = { if (state.canRefresh) onRefresh() }
 
     Box(Modifier.fillMaxSize().semantics { testTag = "settings-connections-page" }) {
-        SettingsFormFrame(title = "连接", testTag = "settings-connections-title") {
-            SettingsFormSection("当前连接") {
+        SettingsFormFrame(
+            title = "连接",
+            testTag = "settings-connections-title",
+        ) {
+            SettingsFormSection(
+                title = "当前连接",
+                trailing = {
+                    CodexSettingsIconButton(
+                        icon = HarnessIconName.Refresh,
+                        contentDescription = if (state.refreshing) "刷新中" else "刷新",
+                        onClick = refresh,
+                        enabled = state.canRefresh,
+                        testTag = "connections-refresh",
+                    )
+                },
+            ) {
                 SettingsFormCard {
                     val currentHost = state.currentHost
                     SettingsFormRow(
                         label = state.transport.label,
-                        description = currentHost?.let { "${it.displayName}\n${connectionsHostMetadata(it)}" }
-                            ?: "尚无当前 Host 信息。",
+                        description = currentHost?.let {
+                            "${it.displayName} · ${state.phase.label}\n${connectionsHostMetadata(it)}"
+                        } ?: "尚无当前 Host 信息。 · ${state.phase.label}",
+                        showDivider = false,
                     ) {
-                        // The discovery row owns this action when present, keeping its tag unique.
                         if (currentHost != null && state.hosts.none { it.hostId == currentHost.hostId }) {
                             ConnectionsDetailsButton(currentHost) {
                                 detailsTarget = ConnectionsDetailsTarget(currentHost.hostId, fromDiscovery = false)
                             }
                         }
                     }
-                    SettingsFormRow(
-                        label = "连接状态",
-                        description = state.phase.label,
-                    ) {
-                        HarnessButton(
-                            text = if (state.refreshing) "刷新中" else "刷新",
-                            onClick = refresh,
-                            enabled = state.canRefresh,
-                            state = if (state.refreshing) HarnessControlState.Loading else HarnessControlState.Normal,
-                            testTag = "connections-refresh",
-                            variant = HarnessButtonVariant.Secondary,
-                            size = HarnessControlSize.Compact,
-                        )
-                    }
                 }
             }
 
             SettingsFormSection("已发现的编程 Host") {
                 state.error?.let { message ->
-                    SettingsFormCard {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         HarnessErrorState(message = message)
-                        HarnessButton(
+                        CodexSettingsPillButton(
                             text = "重试",
                             onClick = refresh,
                             enabled = state.canRefresh,
-                            state = if (state.refreshing) HarnessControlState.Loading else HarnessControlState.Normal,
                             testTag = "connections-retry",
-                            variant = HarnessButtonVariant.Secondary,
-                            size = HarnessControlSize.Compact,
                         )
                     }
                 }
                 if (state.busy) {
-                    HarnessLoadingState(
-                        message = when {
-                            state.refreshing -> if (state.transport == ConnectionTransport.Local)
-                                "正在读取本机 Host 信息…" else "正在刷新 Host 列表…"
-                            else -> state.phase.label + "…"
-                        },
-                    )
+                    Box(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+                        HarnessLoadingState(
+                            message = when {
+                                state.refreshing -> if (state.transport == ConnectionTransport.Local)
+                                    "正在读取本机 Host 信息…" else "正在刷新 Host 列表…"
+                                else -> state.phase.label + "…"
+                            },
+                        )
+                    }
                 }
                 if (state.hosts.isEmpty()) {
                     if (!state.busy) {
-                        SettingsFormCard {
-                            HarnessEmptyState(title = "未找到设备连接。")
+                        Box(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
+                            HarnessText(
+                                "未找到设备连接。",
+                                color = HarnessTokens.Colors.TextMuted,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                            )
                         }
                     }
                 } else {
-                    state.hosts.forEach { host ->
-                        key(host.hostId) {
-                            val isCurrent = host.hostId == state.currentHost?.hostId
-                            val isOnline = isCurrent && state.phase == ConnectionsPhase.Online
-                            val compatible = host.protocolVersion.major == ProtocolVersion.Current.major
-                            val hostStatus = if (!compatible) "协议不兼容，无法连接"
+                    SettingsFormCard {
+                        state.hosts.forEachIndexed { index, host ->
+                            key(host.hostId) {
+                                val isCurrent = host.hostId == state.currentHost?.hostId
+                                val isOnline = isCurrent && state.phase == ConnectionsPhase.Online
+                                val compatible = host.protocolVersion.major == ProtocolVersion.Current.major
+                                val hostStatus = if (!compatible) "协议不兼容，无法连接"
                                 else if (isCurrent) "当前 Host · ${state.phase.label}"
                                 else "已发现 · 不代表在线"
-                            Column(Modifier.fillMaxWidth().semantics {
-                                testTag = "connections-host-${host.hostId.value}"
-                                stateDescription = hostStatus
-                            }) {
-                                SettingsFormCard {
+                                Column(
+                                    Modifier.fillMaxWidth().semantics {
+                                        testTag = "connections-host-${host.hostId.value}"
+                                        stateDescription = hostStatus
+                                    },
+                                ) {
                                     SettingsFormRow(
                                         label = host.displayName,
                                         description = "${connectionsHostMetadata(host)}\n$hostStatus",
+                                        showDivider = index < state.hosts.lastIndex,
                                     ) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             if (state.transport == ConnectionTransport.Relay) {
                                                 val canSelect = state.canSelect && !isOnline && compatible
-                                                HarnessButton(
+                                                CodexSettingsPillButton(
                                                     text = if (isOnline) "已连接" else if (isCurrent) "重新连接" else "连接",
                                                     onClick = { if (canSelect) onSelectHost(host) },
                                                     enabled = canSelect,
+                                                    primary = canSelect && !isCurrent,
                                                     testTag = "connections-select-${host.hostId.value}",
-                                                    variant = HarnessButtonVariant.Secondary,
-                                                    size = HarnessControlSize.Compact,
                                                 )
                                             }
                                             ConnectionsDetailsButton(host) {
@@ -161,38 +166,6 @@ public fun SettingsConnectionsPage(
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            // `settings.remoteConnections.ssh.empty`: Codex renders the SSH tab's empty state as a
-            // description with an 添加 button, and never explains why an adapter is missing — the
-            // buttons here are inert because the adapters are not wired yet, not because of a reason
-            // line. `settings.remoteConnections.ssh.header.title` is the section's own copy.
-            SettingsFormSection("SSH / WSL") {
-                SettingsFormCard {
-                    SettingsFormRow(
-                        label = "SSH",
-                        description = "通过 SSH 连接到远程设备",
-                    ) {
-                        HarnessButton(
-                            text = "添加",
-                            onClick = {},
-                            enabled = false,
-                            testTag = "connections-ssh-add",
-                            variant = HarnessButtonVariant.Secondary,
-                            size = HarnessControlSize.Compact,
-                        )
-                    }
-                    SettingsFormRow(label = "WSL") {
-                        HarnessButton(
-                            text = "添加",
-                            onClick = {},
-                            enabled = false,
-                            testTag = "connections-wsl-connect",
-                            variant = HarnessButtonVariant.Secondary,
-                            size = HarnessControlSize.Compact,
-                        )
                     }
                 }
             }
@@ -207,22 +180,19 @@ public fun SettingsConnectionsPage(
 private data class ConnectionsDetailsTarget(val hostId: HostId, val fromDiscovery: Boolean)
 
 private fun connectionsHostMetadata(host: HostDescription): String =
-    "Host ID：${host.hostId.value}\n协议：${host.protocolVersion.major}.${host.protocolVersion.minor}"
+    "Host ID：${host.hostId.value} · 协议 ${host.protocolVersion.major}.${host.protocolVersion.minor}"
 
 @Composable
-/** A field caption inside the details dialog; the only remaining user of the muted small style. */
 private fun ConnectionsNote(text: String) {
     HarnessText(text, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
 private fun ConnectionsDetailsButton(host: HostDescription, onClick: () -> Unit) {
-    HarnessButton(
+    CodexSettingsPillButton(
         text = "详情",
         onClick = onClick,
         testTag = "connections-details-${host.hostId.value}",
-        variant = HarnessButtonVariant.Secondary,
-        size = HarnessControlSize.Compact,
     )
 }
 
@@ -246,13 +216,18 @@ private fun ConnectionsDetailsDialog(host: HostDescription, onDismiss: () -> Uni
                         .ifEmpty { "未声明协议能力" },
                 )
             }
-            HarnessButton(
-                text = "关闭",
-                onClick = onDismiss,
-                testTag = "connections-details-close",
-                variant = HarnessButtonVariant.Secondary,
-                size = HarnessControlSize.Compact,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CodexSettingsPillButton(
+                    text = "关闭",
+                    onClick = onDismiss,
+                    height = 36.dp,
+                    testTag = "connections-details-close",
+                )
+            }
         }
     }
 }

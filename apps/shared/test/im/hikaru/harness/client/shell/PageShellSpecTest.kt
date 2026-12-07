@@ -48,7 +48,7 @@ class PageShellSpecTest {
             )
         noNavigatorPages.forEach { page ->
             assertEquals(NavigatorKind.None, pageShellSpec(page).navigator, "no navigator for " + page)
-            if (page != PageId.Account) assertEquals(PageShellSpec.NoNavigator, pageShellSpec(page), "no navigator spec for " + page)
+            if (page == PageId.Library) assertEquals(PageShellSpec.NoNavigator, pageShellSpec(page), "no navigator spec for " + page)
         }
     }
 
@@ -69,7 +69,13 @@ class PageShellSpecTest {
     @Test
     fun workspaceManagementPagesAndNewTabOwnTheirContentColumns() {
         assertTrue(pageShellSpec(PageId.NewTab).ownContentColumn)
-        listOf(PageId.Plugins, PageId.PluginDetail("desktop-client"), PageId.Account).forEach {
+        listOf(
+            PageId.Plugins,
+            PageId.PluginDetail("desktop-client"),
+            PageId.Account,
+            PageId.Projects(),
+            PageId.Project("kmp-harness"),
+        ).forEach {
             assertTrue(pageShellSpec(it).ownContentColumn)
             assertFalse(pageShellSpec(it).docksComposer)
         }
@@ -81,8 +87,6 @@ class PageShellSpecTest {
                 PageId.Settings(),
                 PageId.ScheduledTasks(),
                 PageId.Library,
-                PageId.Projects(),
-                PageId.Project("kmp-harness"),
             )
         sharedColumnPages.forEach { page ->
             assertFalse(pageShellSpec(page).ownContentColumn, "shared content column for " + page)

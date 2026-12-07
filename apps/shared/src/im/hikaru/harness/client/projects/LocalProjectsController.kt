@@ -52,6 +52,12 @@ public class LocalProjectsController(
 
     public fun setQuery(query: String) { mutableState.value = state.value.copy(query = query) }
 
+    public fun clearMutationFailure() {
+        if (state.value.mutation == null && state.value.pendingCreate == null && state.value.mutationFailure != null) {
+            mutableState.value = state.value.copy(mutationFailure = null)
+        }
+    }
+
     public fun select(id: LocalProjectId?) {
         if (id != null && state.value.projects.none { it.id == id }) return
         selection++
@@ -102,13 +108,22 @@ public class LocalProjectsController(
     public fun bindDirectory(id: LocalProjectId, directory: String): Job? =
         mutate(LocalProjectMutation.BindDirectory) { owner, current -> repository.bindDirectory(owner, id, directory, current) }
 
+    public fun update(request: UpdateLocalProject): Job? =
+        mutate(LocalProjectMutation.Update) { owner, current -> repository.update(owner, request, current) }
+
+    public fun setPinned(id: LocalProjectId, pinned: Boolean): Job? =
+        mutate(LocalProjectMutation.Pin) { owner, current -> repository.setPinned(owner, id, pinned, current) }
+
+    public fun remove(id: LocalProjectId): Job? =
+        mutate(LocalProjectMutation.Remove) { owner, current -> repository.remove(owner, id, current) }
+
     /** Call before new-session submit. Does not create a directory, session, or Agent. */
     public suspend fun prepareSelectedRoot(): LocalProjectRootResult {
         val owner = binding ?: return LocalProjectRootResult.Failed(LocalProjectFailure.StaleBinding)
         gate(owner)?.let { return LocalProjectRootResult.Failed(it) }
         val project = state.value.selectedProject
             ?: return LocalProjectRootResult.Failed(LocalProjectFailure.Rejected("请先选择已加载的本机项目。"))
-        val root = project.roots.single()
+        val root = project.primaryRoot
         val capturedEpoch = epoch
         val capturedSelection = selection
         val current = { valid(owner, capturedEpoch) && selection == capturedSelection }

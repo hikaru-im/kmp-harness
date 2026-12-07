@@ -37,37 +37,41 @@ import kotlin.test.*
 
 /** Complete app routes and controller; navigation/confirm/cancel always use mouse input. */
 class PluginsPageInteractionTest {
-    @Test fun mouseSearchFilterDetailAndBackAtBothWidths() {
+    @Test fun mouseSearchDetailAndBackAtBothWidths() {
         listOf(Size(1440f, 900f), Size(600f, 800f)).forEach { size ->
             runSkikoComposeUiTest(size = size) {
                 val repository = PluginsPageFixtureRepository()
                 val connection = PluginsPageTestConnection("search-host")
-                setContent { HarnessApp(connection,
-                    initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository,
-                    connectionTransport = ConnectionTransport.Local, themeMode = HarnessThemeMode.Light) }
+                setContent {
+                    val app = @Composable {
+                        HarnessApp(connection,
+                            initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository,
+                            connectionTransport = ConnectionTransport.Local, themeMode = HarnessThemeMode.Light)
+                    }
+                    if (size.width == 600f) PluginsPageWindow(content = app) else app()
+                }
                 pluginsPageAwaitEnabled("plugins-search")
                 pluginsPageAssertNavigator(pushed = size.width == 1440f)
+                onNodeWithTag("plugins-enabled-only").assertDoesNotExist()
+                onNodeWithTag("plugins-add-local").assertDoesNotExist()
+                onNodeWithTag("plugins-empty-state").assertExists()
                 pluginsPageMouseClick("plugins-search")
                 onNodeWithTag("plugins-search").performTextInput("Plugin 1")
                 pluginsPageSettle()
                 onNodeWithTag("plugins-search").assertTextContains("Plugin 1")
-                onNodeWithTag(pluginsPageRowTag("installed-plugin-search-host-1")).assertIsDisplayed()
-                onNodeWithTag(pluginsPageRowTag("installed-plugin-search-host-0")).assertDoesNotExist()
-                pluginsPageMouseClick(if (size.width == 1440f) "plugins-filter-enabled" else "plugins-enabled-only")
-                if (size.width == 1440f) onNodeWithTag("plugins-filter-enabled").assertIsSelected()
-                else waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("plugins-enabled-only") and hasText("显示全部插件"))
-                    .fetchSemanticsNodes().isNotEmpty() }
-                onNodeWithText("没有匹配的插件").assertExists()
-                pluginsPageMouseClick(if (size.width == 1440f) "plugins-filter-all" else "plugins-enabled-only")
-                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag(pluginsPageRowTag("installed-plugin-search-host-1")).fetchSemanticsNodes().isNotEmpty() }
-                pluginsPageMouseClick("installed-plugin-search-host-1")
+                if (size.width == 600f) {
+                    pluginsPageToggleNavigator()
+                    pluginsPageSettle()
+                }
+                onAllNodesWithTag("plugins-installed:search-host-1").onFirst().assertIsDisplayed()
+                onAllNodesWithTag("plugins-installed:search-host-0").assertCountEquals(0)
+                onAllNodesWithTag("plugins-installed:search-host-1").onFirst().performClick()
                 pluginsPageAwaitEnabled("plugin-set-enabled")
                 pluginsPageAssertNavigator(pushed = size.width == 1440f)
                 onNodeWithTag("plugin-detail-name").assertTextEquals("Plugin 1")
                 pluginsPageMouseClick("plugin-detail-back")
                 pluginsPageAssertNavigator(pushed = size.width == 1440f)
                 onNodeWithTag("plugins-search").assertTextContains("Plugin 1")
-                onNodeWithTag(pluginsPageRowTag("installed-plugin-search-host-1")).assertIsDisplayed()
             }
         }
     }
@@ -99,15 +103,11 @@ class PluginsPageInteractionTest {
                 pluginsPageAwaitTag("plugins-management-tab-plugins")
                 onAllNodesWithTag("plugins-management-tab-plugins")
                     .assertAll(isSelected()).assertAll(isEnabled())
-                listOf("apps", "skills", "marketplace").forEach { category ->
-                    onAllNodesWithTag("plugins-management-tab-$category")
-                        .assertAll(isNotEnabled())
-                        .onFirst()
-                        .performMouseInput { click() }
+                listOf("apps", "skills", "marketplace", "mcps").forEach { category ->
+                    onAllNodesWithTag("plugins-management-tab-$category").assertCountEquals(0)
                 }
-                onAllNodesWithTag("plugins-management-tab-mcps").assertAll(isEnabled())
-                onAllNodesWithTag("plugins-management-tab-plugins").assertAll(isSelected())
-                onNodeWithTag(pluginsPageRowTag("installed-plugin-categories-${size.width}-0"))
+                onAllNodesWithTag("plugins-installed:categories-${size.width}-0")
+                    .onFirst()
                     .assertIsDisplayed()
                 if (size.width == 600f) pluginsPageToggleNavigator()
             }
@@ -120,14 +120,11 @@ class PluginsPageInteractionTest {
             val connection = PluginsPageTestConnection("compact")
             setContent { PluginsPageWindow { HarnessApp(connection, initialDestination = HarnessDestination.Account,
                 installedPluginRepository = repository, connectionTransport = ConnectionTransport.Local) } }
-            // The rail is always mounted; at 600dp it is the navigation, with no bottom bar.
             pluginsPageAwaitTag("app-rail")
             pluginsPageMouseClick("rail-plugins")
             pluginsPageAwaitEnabled("plugins-search")
-            // A compact window floats the page-owned navigator instead of pushing it.
             pluginsPageAssertNavigator(pushed = false)
 
-            // The titlebar toggle opens and dismisses the floating drawer.
             pluginsPageToggleNavigator()
             pluginsPageSettle()
             onNodeWithTag("navigator-scrim").assertIsDisplayed()
@@ -136,7 +133,6 @@ class PluginsPageInteractionTest {
             pluginsPageSettle()
             pluginsPageAssertNavigator(pushed = false)
 
-            // Start a real refresh before opening the drawer, then complete it while the drawer is open.
             val gate = CompletableDeferred<Unit>()
             val readsBefore = repository.listReads.size
             runOnIdle { repository.readGate = gate }
@@ -149,15 +145,7 @@ class PluginsPageInteractionTest {
             onNodeWithTag("navigator-scrim").assertIsDisplayed()
             onNodeWithTag("navigator-overlay").assertIsDisplayed()
 
-            pluginsPageMouseClick("plugins-filter-enabled")
-            pluginsPageAssertNavigator(pushed = false)
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-compact-1")).assertDoesNotExist()
-            pluginsPageToggleNavigator()
-            onNodeWithTag("plugins-filter-all").performMouseInput { moveTo(center); click() }
-            pluginsPageSettle()
-            pluginsPageAssertNavigator(pushed = false)
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-compact-1")).assertIsDisplayed()
-            pluginsPageMouseClick("installed-plugin-compact-1")
+            onAllNodesWithTag("plugins-installed:compact-1").onFirst().performClick()
             pluginsPageAwaitEnabled("plugin-set-enabled")
             pluginsPageAssertNavigator(pushed = false)
         }
@@ -171,16 +159,13 @@ class PluginsPageInteractionTest {
                 installedPluginRepository = repository, connectionTransport = ConnectionTransport.Local) } }
             pluginsPageAwaitEnabled("plugins-search")
             pluginsPageAssertNavigator(pushed = true)
-            pluginsPageMouseClick("plugins-filter-enabled")
-            pluginsPageAssertNavigator(pushed = true)
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-pushed-1")).assertDoesNotExist()
-            pluginsPageMouseClick("plugins-filter-all")
-            pluginsPageAssertNavigator(pushed = true)
 
             pluginsPageToggleNavigator()
             pluginsPageSettle()
             pluginsPageAssertNavigator(pushed = false)
-            pluginsPageMouseClick("installed-plugin-pushed-1")
+            pluginsPageMouseClick("plugins-open-settings")
+            pluginsPageAwaitTag("settings-plugins-page")
+            pluginsPageMouseClick("settings-plugin-row-pushed-1")
             pluginsPageAwaitEnabled("plugin-set-enabled")
             pluginsPageAssertNavigator(pushed = false)
             pluginsPageMouseClick("plugin-detail-back")
@@ -190,54 +175,49 @@ class PluginsPageInteractionTest {
             pluginsPageAssertNavigator(pushed = true)
         }
 
-    @Test fun realDiskRegistrationStartsDisabledEnablesAndRemovalKeepsSource() {
+    @Test fun realDiskPluginStartsDisabledEnablesAndRemovalKeepsSource() {
         PluginsPageTestSupport().use { fixture ->
             val manifestBytes = Files.readAllBytes(fixture.manifest)
             val skillBytes = Files.readAllBytes(fixture.skill)
+            val registered = runBlocking {
+                val empty = fixture.service.read()
+                fixture.service.registerLocal(fixture.source.toString(), empty.revision)
+            }.plugins.single()
+            assertFalse(registered.enabled)
+            assertEquals(fixture.source.toString(), registered.source)
+            assertEquals("Review the temporary workspace", registered.skills.single().description)
             runSkikoComposeUiTest(size = Size(600f, 800f)) {
-                setContent { HarnessApp(fixture.connection, initialDestination = HarnessDestination.PluginInventory,
+                setContent { PluginsPageWindow { HarnessApp(fixture.connection, initialDestination = HarnessDestination.PluginInventory,
                     installedPluginRepository = fixture.repository, connectionTransport = ConnectionTransport.Local,
-                    themeMode = HarnessThemeMode.Dark) }
-                pluginsPageAwaitEnabled("plugins-add-local")
-                pluginsPageMouseClick("plugins-add-local")
-                pluginsPageAwaitTag("plugin-register-confirm")
-                onNodeWithTag("plugin-register-confirm").assertIsNotEnabled()
-                pluginsPageMouseClick("plugin-local-directory")
-                onNodeWithTag("plugin-local-directory").performTextInput("relative/path")
-                onNodeWithTag("plugin-register-confirm").assertIsNotEnabled()
-                onNodeWithTag("plugin-local-directory").performTextReplacement(fixture.source.toString())
-                pluginsPageMouseClick("plugin-register-confirm")
-                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("plugin-local-directory").fetchSemanticsNodes().isEmpty() }
-                pluginsPageAwaitEnabled("plugins-add-local")
-                onNodeWithTag("plugin-local-directory").assertDoesNotExist()
-                val registered = runBlocking { fixture.service.read() }.plugins.single()
-                assertFalse(registered.enabled)
-                assertEquals(fixture.source.toString(), registered.source)
-                assertEquals("Review the temporary workspace", registered.skills.single().description)
-                val row = "installed-plugin-" + registered.id
-                pluginsPageWheelTo("plugin-inventory-list", row)
-                pluginsPageMouseClick(row)
+                    themeMode = HarnessThemeMode.Dark) } }
+                pluginsPageAwaitEnabled("plugins-search")
+                onNodeWithTag("plugins-add-local").assertDoesNotExist()
+                pluginsPageMouseClick("plugins-open-settings")
+                pluginsPageAwaitTag("settings-plugins-page")
+                pluginsPageMouseClick("settings-plugin-row-" + registered.id)
                 pluginsPageAwaitEnabled("plugin-set-enabled")
                 onNodeWithTag("plugin-set-enabled").assertTextEquals("启用")
                 pluginsPageMouseClick("plugin-set-enabled")
                 waitUntil(timeoutMillis = 5_000) { onAllNodes(hasTestTag("plugin-set-enabled") and hasText("停用") and isEnabled())
                     .fetchSemanticsNodes().isNotEmpty() }
                 assertTrue(runBlocking { fixture.service.read() }.plugins.single().enabled)
+                pluginsPageMouseClick("plugin-detail-more")
+                pluginsPageAwaitTag("plugin-remove-registration")
                 pluginsPageMouseClick("plugin-remove-registration")
                 onNodeWithText("源目录和源文件都会保留", substring = true).assertIsDisplayed()
                 pluginsPageMouseClick("plugin-remove-cancel")
                 onNodeWithTag("plugin-remove-confirm").assertDoesNotExist()
                 assertEquals(1, runBlocking { fixture.service.read() }.plugins.size)
+                pluginsPageMouseClick("plugin-detail-more")
+                pluginsPageAwaitTag("plugin-remove-registration")
                 pluginsPageMouseClick("plugin-remove-registration")
                 pluginsPageMouseClick("plugin-remove-confirm")
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("plugin-remove-confirm").fetchSemanticsNodes().isEmpty() }
-                // Removal clears the selected controller ID; the parent owns returning to inventory.
                 if (onAllNodesWithTag("plugin-detail-back").fetchSemanticsNodes().isNotEmpty()) {
                     pluginsPageWheelTo("plugin-detail-list", "plugin-detail-back", -300f)
                     pluginsPageMouseClick("plugin-detail-back")
                 }
-                onNodeWithText("尚无已登记插件").assertExists()
-                // Returning to inventory must not replay the completed removal outcome.
+                onNodeWithTag("plugins-empty-state").assertExists()
                 onAllNodes(hasTestTag("harness-toast-info") and
                     hasAnyDescendant(hasText("已移除登记；源目录和源文件均已保留。")), useUnmergedTree = true)
                     .assertCountEquals(1)
@@ -249,32 +229,29 @@ class PluginsPageInteractionTest {
         }
     }
 
-    @Test fun hostReplacementAndDisconnectHideDataAndBothDialogs() =
+    @Test fun hostReplacementAndDisconnectHideDataAndDialogs() =
         runSkikoComposeUiTest(size = Size(1440f, 900f)) {
             val repository = PluginsPageFixtureRepository()
             var connection: Connection? by mutableStateOf(PluginsPageTestConnection("scope-first"))
             setContent { HarnessApp(connection, initialDestination = HarnessDestination.PluginInventory,
                 installedPluginRepository = repository, connectionTransport = ConnectionTransport.Local) }
-            pluginsPageAwaitEnabled("plugins-add-local")
-            pluginsPageMouseClick("plugins-add-local")
-            pluginsPageAwaitTag("plugin-local-directory")
-            pluginsPageMouseClick("plugin-local-directory")
-            onNodeWithTag("plugin-local-directory").performTextInput("/old-scope/source")
+            pluginsPageAwaitEnabled("plugins-search")
+            onNodeWithTag("plugins-installed:scope-first-0").assertExists()
             val gate = CompletableDeferred<Unit>()
             runOnIdle { repository.readGate = gate; connection = PluginsPageTestConnection("scope-second") }
-            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("plugin-local-directory").fetchSemanticsNodes().isEmpty() }
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-scope-first-0")).assertDoesNotExist()
+            onNodeWithTag("plugins-installed:scope-first-0").assertDoesNotExist()
             onNodeWithText("正在读取插件信息…").assertExists()
-            onNodeWithTag("plugins-add-local").assertIsNotEnabled()
             runOnIdle { repository.readGate = null; gate.complete(Unit) }
-            pluginsPageAwaitEnabled("plugins-add-local")
-            pluginsPageMouseClick("installed-plugin-scope-second-0")
+            pluginsPageAwaitEnabled("plugins-search")
+            pluginsPageMouseClick("plugins-installed:scope-second-0")
+            pluginsPageAwaitEnabled("plugin-detail-more")
+            pluginsPageMouseClick("plugin-detail-more")
             pluginsPageAwaitEnabled("plugin-remove-registration")
             pluginsPageMouseClick("plugin-remove-registration")
             runOnIdle { connection = PluginsPageTestConnection("scope-third") }
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("plugin-remove-confirm").fetchSemanticsNodes().isEmpty() }
             onNodeWithText("主机：scope-second").assertDoesNotExist()
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-scope-second-0")).assertDoesNotExist()
+            onNodeWithTag("plugins-installed:scope-second-0").assertDoesNotExist()
             runOnIdle { connection = null }
             onNodeWithTag("plugin-detail-name").assertDoesNotExist()
             onNodeWithTag("plugin-remove-confirm").assertDoesNotExist()
@@ -292,43 +269,15 @@ class PluginsPageInteractionTest {
                 setContent { HarnessApp(fixture.connection, initialDestination = HarnessDestination.PluginInventory,
                     installedPluginRepository = repository, connectionTransport = ConnectionTransport.Local) }
                 waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Test plugin read failed").fetchSemanticsNodes().isNotEmpty() }
-                onNodeWithText("尚无已登记插件").assertDoesNotExist()
+                onNodeWithTag("plugins-empty-state").assertDoesNotExist()
                 onNode(hasText("重试") and hasAnyAncestor(hasTestTag("error-state"))).assertExists()
                 onAllNodesWithText("Retry").assertCountEquals(0)
                 onNodeWithTag("plugins-search").assertIsNotEnabled()
-                onNodeWithTag("plugins-add-local").assertIsNotEnabled()
                 runOnIdle { repository.failReads = false }
                 pluginsPageMouseClick("plugins-refresh")
-                pluginsPageAwaitEnabled("plugins-add-local")
-                onNodeWithText("尚无已登记插件").assertExists()
-            }
-        }
-    }
-
-    @Test fun savedRegistrationReceiptSurvivesRefreshFailure() {
-        PluginsPageTestSupport().use { fixture ->
-            val repository = PluginsPageReadFaults(fixture.repository).apply { failAfterRegister = true }
-            runSkikoComposeUiTest(size = Size(600f, 800f)) {
-                setContent { HarnessApp(fixture.connection, initialDestination = HarnessDestination.PluginInventory,
-                    installedPluginRepository = repository, connectionTransport = ConnectionTransport.Local) }
-                pluginsPageAwaitEnabled("plugins-add-local")
-                pluginsPageMouseClick("plugins-add-local")
-                pluginsPageAwaitTag("plugin-local-directory")
-                pluginsPageMouseClick("plugin-local-directory")
-                onNodeWithTag("plugin-local-directory").performTextInput(fixture.source.toString())
-                pluginsPageMouseClick("plugin-register-confirm")
-                waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("harness-toast-error").fetchSemanticsNodes().isNotEmpty() }
-                onNodeWithTag("harness-toast-info").assertExists()
-                onNodeWithText("尚无已登记插件").assertDoesNotExist()
-                onNodeWithTag("plugins-add-local").assertIsNotEnabled()
-                val plugin = runBlocking { fixture.service.read() }.plugins.single()
-                assertFalse(plugin.enabled)
-                runOnIdle { repository.failReads = false; repository.failAfterRegister = false }
-                pluginsPageMouseClick("plugins-refresh")
-                pluginsPageAwaitEnabled("plugins-add-local")
-                onNodeWithTag("plugins-refresh").assertIsEnabled()
-                onNodeWithTag("installed-plugin-" + plugin.id).assertExists()
-                assertEquals(1, runBlocking { fixture.service.read() }.plugins.size)
+                pluginsPageAwaitEnabled("plugins-search")
+                onNodeWithTag("plugins-empty-state").assertExists()
+                onNodeWithText("未安装任何插件").assertExists()
             }
         }
     }
@@ -349,9 +298,8 @@ class PluginsPageInteractionTest {
             try {
                 val relayIdentity = account?.state?.value?.session?.identity
                 if (transport == ConnectionTransport.Relay) assertNotNull(relayIdentity)
-                runSkikoComposeUiTest(size = Size(600f, 800f)) {
+                runSkikoComposeUiTest(size = Size(1440f, 900f)) {
                     val delegate = PluginsPageFixtureRepository()
-                    // Local exposes only the read interface; Relay also verifies the transport guard.
                     val repository: InstalledPluginRepository = if (transport == ConnectionTransport.Local)
                         object : InstalledPluginRepository {
                             override val canRead = true
@@ -362,18 +310,17 @@ class PluginsPageInteractionTest {
                     setContent { HarnessApp(connection, account = account,
                         initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository,
                         connectionTransport = transport) }
-                    // Prove the injected read adapter was called before waiting for its successful-list controls.
                     waitUntil(timeoutMillis = 5_000) { delegate.listReads.isNotEmpty() }
                     assertEquals("readonly", delegate.listReads.last().hostId.value)
                     assertEquals(relayIdentity, account?.state?.value?.session?.identity)
                     assertEquals(relayIdentity?.let { PluginAccountId(it.toString()) }, delegate.listReads.last().accountId)
                     pluginsPageAwaitEnabled("plugins-search")
                     onNodeWithTag("plugins-add-local").assertDoesNotExist()
-                    pluginsPageMouseClick("installed-plugin-readonly-0")
+                    pluginsPageMouseClick("plugins-installed:readonly-0")
                     waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("plugin-detail-name").fetchSemanticsNodes().isNotEmpty() }
                     onNodeWithTag("plugin-set-enabled").assertDoesNotExist()
+                    onNodeWithTag("plugin-detail-more").assertDoesNotExist()
                     onNodeWithTag("plugin-remove-registration").assertDoesNotExist()
-                    onNodeWithTag("plugin-set-enabled").assertDoesNotExist()
                 }
             } finally {
                 account?.let { runBlocking { it.shutdown() } }
@@ -381,16 +328,15 @@ class PluginsPageInteractionTest {
         }
     }
 
-    @Test fun mouseWheelReachesListEndAndCompleteSkillAndAppValues() =
-        runSkikoComposeUiTest(size = Size(600f, 800f)) {
+    @Test fun mouseWheelReachesDetailCompleteSkillAndAppValues() =
+        runSkikoComposeUiTest(size = Size(1440f, 900f)) {
             val repository = PluginsPageFixtureRepository(24)
             val connection = PluginsPageTestConnection("scroll")
             setContent { HarnessApp(connection,
                 initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository,
                 connectionTransport = ConnectionTransport.Local) }
             pluginsPageAwaitEnabled("plugins-search")
-            pluginsPageWheelTo("plugin-inventory-list", "installed-plugin-scroll-23")
-            pluginsPageMouseClick("installed-plugin-scroll-23")
+            onNodeWithTag("plugins-installed:scroll-23").performScrollTo().performClick()
             pluginsPageAwaitEnabled("plugin-set-enabled")
             pluginsPageWheelTo("plugin-detail-list", "plugin-skill-0-expand")
             pluginsPageMouseClick("plugin-skill-0-expand")
@@ -414,6 +360,39 @@ class PluginsPageInteractionTest {
             assertTrue(app.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange].value() > 0f)
             app.assertTextEquals(PluginsPageDisplayData.longAppName)
         }
+
+    @Test fun settingsPluginsTabTogglesEnabledAndBrowsesBackToDirectory() {
+        PluginsPageTestSupport().use { fixture ->
+            runSkikoComposeUiTest(size = Size(1440f, 900f)) {
+                val seeded = runBlocking {
+                    val empty = fixture.service.read()
+                    fixture.service.registerLocal(fixture.source.toString(), empty.revision)
+                }.plugins.single()
+                setContent {
+                    HarnessApp(
+                        fixture.connection,
+                        initialDestination = HarnessDestination.PluginInventory,
+                        installedPluginRepository = fixture.repository,
+                        connectionTransport = ConnectionTransport.Local,
+                        themeMode = HarnessThemeMode.Light,
+                    )
+                }
+                pluginsPageAwaitEnabled("plugins-open-settings")
+                pluginsPageMouseClick("plugins-open-settings")
+                pluginsPageAwaitTag("settings-plugins-page")
+                onNodeWithTag("settings-plugins-tab-plugins").assertIsSelected()
+                val switchTag = "settings-plugin-switch-" + seeded.id
+                pluginsPageAwaitEnabled(switchTag)
+                onNodeWithTag(switchTag).performClick()
+                waitUntil(timeoutMillis = 5_000) {
+                    runBlocking { fixture.service.read() }.plugins.single().enabled
+                }
+                pluginsPageMouseClick("settings-plugins-browse")
+                pluginsPageAwaitTag("installed-plugins-page")
+                onNodeWithTag("plugins-empty-state").assertExists()
+            }
+        }
+    }
 }
 
 private fun ComposeUiTest.pluginsPageAwaitEnabled(tag: String) {

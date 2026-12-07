@@ -32,14 +32,17 @@ internal class ScheduledPageTestSupport(
     includeRuns: Boolean = true,
     loading: Boolean = false,
     readError: Boolean = false,
+    singleTarget: Boolean = false,
 ) : AutoCloseable {
     val scope = ScheduledScope(HostId("scheduled-page-test"), null, 1)
     val target = ScheduledTarget.Cron(if (longFields) ScheduledDestination.Cwd("/workspace/" + "long-directory/".repeat(30))
         else ScheduledDestination.Projectless)
     val model = ScheduledModelRef(if (longFields) "provider-" + "long-provider-".repeat(20) else "test-provider",
         if (longFields) "model-" + "long-model-".repeat(24) else "test-model")
-    val context = ScheduledValidationContext(listOf(target, ScheduledTarget.Heartbeat(SessionId("existing-session"))),
-        listOf(model, ScheduledModelRef("second-provider", "second-model")))
+    val context = ScheduledValidationContext(
+        if (singleTarget) listOf(target) else listOf(target, ScheduledTarget.Heartbeat(SessionId("existing-session"))),
+        listOf(model, ScheduledModelRef("second-provider", "second-model")),
+    )
     val connection = ScheduledPageTestConnection("scheduled-page-test")
     val tasks = (1..taskCount).map { index -> ScheduledTask("task-$index", 1, "Task $index", "Review the workspace.",
         target, ScheduledRule.Hourly(1, 0), model) }
@@ -105,9 +108,12 @@ internal class ScheduledPageTestStore(
 internal fun ScheduledPageTestSurface(repository: ScheduledRepository, theme: HarnessThemeMode = HarnessThemeMode.Light,
     onOpenRun: ((SessionId) -> Unit)? = null) {
     val toast = rememberHarnessToastState()
+    val calendar = remember { DesktopScheduleCalendar() }
     CompositionLocalProvider(LocalDensity provides Density(1f), LocalHarnessToastState provides toast) {
         HarnessTheme(theme) {
             var query by remember(repository) { mutableStateOf("") }
+            var statusFilter by remember(repository) { mutableStateOf<ScheduledTaskStatus?>(null) }
+            var pendingDeleteId by remember(repository) { mutableStateOf<String?>(null) }
             val state by repository.state.collectAsState()
             val scope = rememberCoroutineScope()
             BoxWithConstraints(Modifier.fillMaxSize().background(HarnessTokens.Colors.Canvas)
@@ -115,13 +121,36 @@ internal fun ScheduledPageTestSurface(repository: ScheduledRepository, theme: Ha
                 val navigatorWidth = if (maxWidth < 800.dp) 184.dp else 248.dp
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.width(navigatorWidth).fillMaxHeight()) {
-                        ScheduledManagementNavigator(state, query, { query = it },
-                            onNew = { repository.beginCreate() },
+                        ScheduledManagementNavigator(
+                            state = state,
+                            query = query,
+                            onQueryChange = { query = it },
+                            onNew = { repository.beginCreateWithDefaults(calendar) },
                             onSelect = { repository.selectTask(it) },
-                            onRetry = { scope.launch { repository.load() } })
+                            onRetry = { scope.launch { repository.load() } },
+                            calendar = calendar,
+                            statusFilter = statusFilter,
+                            onStatusFilterChange = { statusFilter = it },
+                            onTogglePause = { id, paused -> scope.launch { repository.setPaused(id, paused) } },
+                            onRunNow = { id -> scope.launch { repository.runNow(id) } },
+                            onEdit = { id -> repository.beginEdit(id) },
+                            onDeleteRequest = { id -> repository.selectTask(id); pendingDeleteId = id },
+                        )
                     }
-                    ScheduledManagementPage(repository, Modifier.weight(1f), onOpenRun = onOpenRun)
+                    ScheduledManagementPage(
+                        repository = repository,
+                        modifier = Modifier.weight(1f),
+                        onOpenRun = onOpenRun,
+                        calendar = calendar,
+                        pendingDeleteTaskId = pendingDeleteId,
+                        onPendingDeleteDismiss = { pendingDeleteId = null },
+                        renderEditorInternally = false,
+                    )
                 }
+                ScheduledPageEditorOverlay(
+                    repository = repository,
+                    calendar = calendar,
+                )
                 HarnessToastHost(toast)
             }
         }

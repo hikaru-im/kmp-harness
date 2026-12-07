@@ -10,8 +10,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.unit.dp
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 import im.hikaru.contracts.common.ApiResult
 import im.hikaru.contracts.harness.mcp.McpAuthStatus
 import im.hikaru.contracts.harness.mcp.McpAuthenticateRequest
@@ -61,22 +65,35 @@ class McpManagementPageInteractionTest {
                 if (size.width == 600f) {
                     awaitTag("app-rail")
                     pluginsPageMouseClick("rail-plugins")
-                    awaitTag("plugins-management-tab-mcps")
-                    toggleNavigator()
+                    pluginsPageSettle()
+                    // Dismiss the compact hover-peek/drawer opened by rail click before clicking the page toolbar.
+                    onRoot().performMouseInput {
+                        moveTo(androidx.compose.ui.geometry.Offset(500f, 500f))
+                        click(androidx.compose.ui.geometry.Offset(500f, 500f))
+                    }
+                    mainClock.advanceTimeBy(500)
+                    pluginsPageSettle()
                 }
-                awaitTag("plugins-management-tab-mcps")
-                pluginsPageMouseClick("plugins-management-tab-mcps")
+                awaitTag("plugins-open-settings")
+                onAllNodesWithTag("plugins-management-tab-mcps").assertCountEquals(0)
+                pluginsPageMouseClick("plugins-open-settings")
                 pluginsPageSettle()
+                awaitTag("settings-plugins-page")
                 awaitTag("mcp-management-page")
-                onAllNodesWithTag("plugins-management-tab-mcps").assertAll(isSelected())
+                onNodeWithTag("settings-plugins-tab-mcp").assertIsSelected()
+                onNodeWithTag("settings-plugins-tab-plugins").assertDoesNotExist()
                 onNodeWithTag("mcp-server-alpha").assertExists()
                 onNodeWithTag("mcp-server-authenticate-alpha").assertExists()
                 onNodeWithTag("mcp-server-beta").assertExists()
                 onNodeWithTag("mcp-server-authenticate-beta").assertDoesNotExist()
                 onNodeWithTag("mcp-server-tools-alpha").assertDoesNotExist()
                 onNodeWithTag("mcp-server-enabled-alpha").assertIsEnabled()
-                onAllNodesWithTag("plugins-management-tab-apps").assertAll(isNotEnabled())
                 onNodeWithText("暂不可用").assertDoesNotExist()
+                System.getenv("HARNESS_PLUGINS_NAVIGATOR_CAPTURE_DIR")?.takeIf { it.isNotBlank() }?.let { dir ->
+                    if (size.width == 1440f) {
+                        pluginsShellCapture(java.io.File(dir), "settings-plugins-mcp-1440x900-light", 1440, 900)
+                    }
+                }
                 pluginsPageMouseClick("mcp-server-authenticate-alpha")
                 awaitTag("mcp-management-page")
                 waitUntil(timeoutMillis = 5_000) { opened.isNotEmpty() }
@@ -86,7 +103,54 @@ class McpManagementPageInteractionTest {
                 pluginsPageMouseClick("mcp-server-settings-alpha")
                 awaitTag("mcp-editor-command")
                 pluginsPageMouseClick("mcp-editor-cancel")
+                awaitTag("mcp-server-alpha")
+                // Verify Settings → Plugins 添加 ⌄ dropdown exposes 添加 MCP 服务器 (right-aligned to trigger)
+                pluginsPageMouseClick("settings-plugins-add-menu")
+                awaitTag("settings-plugins-add-mcp")
+                onNodeWithTag("settings-plugins-add-create").assertIsNotEnabled()
+                if (size.width == 1440f) {
+                    val triggerBounds = onNodeWithTag("settings-plugins-add-menu").getUnclippedBoundsInRoot()
+                    val itemBounds = onNodeWithTag("settings-plugins-add-mcp").getUnclippedBoundsInRoot()
+                    assertTrue(
+                        itemBounds.right <= triggerBounds.right + 4.dp,
+                        "Add menu should right-align to trigger (item right=${itemBounds.right}, trigger right=${triggerBounds.right})",
+                    )
+                    captureAddMcpScreen("01-settings-add-menu-light.png")
+                }
+                pluginsPageMouseClick("settings-plugins-add-mcp")
+                awaitTag("mcp-editor-name")
+                onNodeWithTag("mcp-editor-title").assertTextContains("连接至自定义 MCP")
+                onNodeWithTag("mcp-editor-add-arg").assertExists()
+                onNodeWithTag("mcp-editor-add-env").assertExists()
+                if (size.width == 1440f) {
+                    captureAddMcpScreen("02-add-mcp-stdio-light.png")
+                }
+                pluginsPageMouseClick("mcp-editor-add-arg")
+                awaitTag("mcp-editor-args-1")
+                pluginsPageMouseClick("mcp-editor-transport-http")
+                awaitTag("mcp-editor-url")
+                onNodeWithTag("mcp-editor-bearer-env").assertExists()
+                onNodeWithTag("mcp-editor-add-header").assertExists()
+                if (size.width == 1440f) {
+                    captureAddMcpScreen("03-add-mcp-http-light.png")
+                }
+                pluginsPageMouseClick("mcp-editor-cancel")
             }
+        }
+    }
+
+    private fun ComposeUiTest.captureAddMcpScreen(filename: String) {
+        val dir = System.getenv("HARNESS_ADD_MCP_CAPTURE_DIR")?.takeIf { it.isNotBlank() }?.let { java.io.File(it) } ?: return
+        dir.mkdirs()
+        val roots = onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes()
+        if (roots.size == 1) {
+            pluginsShellCapture(dir, filename.removeSuffix(".png"), 1440, 900)
+        } else {
+            val bitmap = onAllNodes(isRoot(), useUnmergedTree = true).onLast().captureToImage()
+            val png = Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image ->
+                image.encodeToData(EncodedImageFormat.PNG)?.use { it.bytes } ?: error("PNG encoding failed")
+            }
+            java.io.File(dir, filename).writeBytes(png)
         }
     }
 
@@ -117,7 +181,7 @@ class McpManagementPageInteractionTest {
                 HarnessButton(
                     "侧栏",
                     { strip.navigatorToggle?.invoke() },
-                    Modifier.align(Alignment.TopEnd),
+                    Modifier.align(Alignment.BottomEnd),
                     enabled = strip.navigatorToggle != null,
                     testTag = "mcp-test-toggle",
                 )

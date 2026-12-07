@@ -19,6 +19,7 @@ public class DesktopLocalProjectRepository(
     private val store: DesktopLocalProjectStore,
     private val directoryAccess: DesktopProjectDirectoryAccess = DesktopProjectDirectoryAccess(),
     private val expectedConnection: Connection? = null,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : LocalProjectRepository {
     override suspend fun list(binding: LocalProjectBinding, isCurrent: () -> Boolean): LocalProjectsResult =
         guarded<LocalProjectsResult>({ LocalProjectsResult.Failed(it) }) {
@@ -30,7 +31,10 @@ public class DesktopLocalProjectRepository(
     override suspend fun create(binding: LocalProjectBinding, request: CreateLocalProject, isCurrent: () -> Boolean): LocalProjectWriteResult =
         guarded<LocalProjectWriteResult>({ LocalProjectWriteResult.Failed(it) }) {
             verify(binding, isCurrent)
-            if (request.requestId.isBlank() || request.name.isBlank() || request.directory.isBlank()) reject("创建请求必须包含稳定 requestId、名称和已有目录。")
+            val requestedDirs = request.normalizedDirectories
+            if (request.requestId.isBlank() || request.name.isBlank() || requestedDirs.isEmpty() || requestedDirs.any { it.isBlank() }) {
+                reject("创建请求必须包含稳定 requestId、名称和至少一个已有目录。")
+            }
             val read = read(binding, isCurrent)
             val receipt = read.snapshot.createReceipts.firstOrNull { it.request.requestId == request.requestId }
             if (receipt != null) {
@@ -38,11 +42,22 @@ public class DesktopLocalProjectRepository(
                 // Replay is checked before directory access: a committed request remains confirmed after directory removal.
                 return@guarded LocalProjectWriteResult.Committed(read.snapshot, receipt.projectId, replayed = true)
             }
-            val root = directory(request.directory, isCurrent)
+            val roots = requestedDirs.map { directory(it, isCurrent) }.distinct()
             val id = LocalProjectId(UUID.randomUUID().toString())
-            val project = LocalProject(id, request.name.trim(), binding.owner, listOf(root))
-            commit(read, read.snapshot.copy(revision = nextRevision(read.snapshot), projects = read.snapshot.projects + project,
-                createReceipts = read.snapshot.createReceipts + LocalProjectCreateReceipt(request, id)), id, isCurrent)
+            val now = clock().coerceAtLeast(0L)
+            val project = LocalProject(id, request.name.trim(), binding.owner, roots, pinned = false, updatedAtEpochMillis = now)
+            val trusted = (read.snapshot.trustedDirectories + roots.map { it.path }).distinct()
+            commit(
+                read,
+                read.snapshot.copy(
+                    revision = nextRevision(read.snapshot),
+                    projects = read.snapshot.projects + project,
+                    createReceipts = read.snapshot.createReceipts + LocalProjectCreateReceipt(request, id),
+                    trustedDirectories = trusted,
+                ),
+                id,
+                isCurrent,
+            )
         }
 
     override suspend fun bindDirectory(binding: LocalProjectBinding, id: LocalProjectId, directory: String, isCurrent: () -> Boolean): LocalProjectWriteResult =
@@ -51,10 +66,84 @@ public class DesktopLocalProjectRepository(
             val read = read(binding, isCurrent)
             val project = read.snapshot.project(id) ?: reject("项目不属于当前本机 Host。")
             val root = directory(directory, isCurrent)
-            if (project.roots.single() == root) return@guarded LocalProjectWriteResult.Committed(read.snapshot, id, replayed = true)
-            commit(read, read.snapshot.copy(revision = nextRevision(read.snapshot), projects = read.snapshot.projects.map {
-                if (it.id == id) it.copy(roots = listOf(root)) else it
-            }), id, isCurrent)
+            if (project.roots == listOf(root)) return@guarded LocalProjectWriteResult.Committed(read.snapshot, id, replayed = true)
+            val now = clock().coerceAtLeast(0L)
+            val trusted = (read.snapshot.trustedDirectories + root.path).distinct()
+            commit(
+                read,
+                read.snapshot.copy(
+                    revision = nextRevision(read.snapshot),
+                    projects = read.snapshot.projects.map {
+                        if (it.id == id) it.copy(roots = listOf(root), updatedAtEpochMillis = now) else it
+                    },
+                    trustedDirectories = trusted,
+                ),
+                id,
+                isCurrent,
+            )
+        }
+
+    override suspend fun update(binding: LocalProjectBinding, request: UpdateLocalProject, isCurrent: () -> Boolean): LocalProjectWriteResult =
+        guarded<LocalProjectWriteResult>({ LocalProjectWriteResult.Failed(it) }) {
+            verify(binding, isCurrent)
+            val trimmedName = request.name.trim()
+            if (trimmedName.isBlank() || request.directories.isEmpty() || request.directories.any { it.isBlank() }) {
+                reject("项目名称和源文件夹不能为空。")
+            }
+            val read = read(binding, isCurrent)
+            val project = read.snapshot.project(request.id) ?: reject("项目不属于当前本机 Host。")
+            val roots = request.directories.map { directory(it, isCurrent) }.distinct()
+            if (project.name == trimmedName && project.roots == roots) {
+                return@guarded LocalProjectWriteResult.Committed(read.snapshot, request.id, replayed = true)
+            }
+            val now = clock().coerceAtLeast(0L)
+            val trusted = (read.snapshot.trustedDirectories + roots.map { it.path }).distinct()
+            commit(
+                read,
+                read.snapshot.copy(
+                    revision = nextRevision(read.snapshot),
+                    projects = read.snapshot.projects.map {
+                        if (it.id == request.id) it.copy(name = trimmedName, roots = roots, updatedAtEpochMillis = now) else it
+                    },
+                    trustedDirectories = trusted,
+                ),
+                request.id,
+                isCurrent,
+            )
+        }
+
+    override suspend fun setPinned(binding: LocalProjectBinding, id: LocalProjectId, pinned: Boolean, isCurrent: () -> Boolean): LocalProjectWriteResult =
+        guarded<LocalProjectWriteResult>({ LocalProjectWriteResult.Failed(it) }) {
+            verify(binding, isCurrent)
+            val read = read(binding, isCurrent)
+            val project = read.snapshot.project(id) ?: reject("项目不属于当前本机 Host。")
+            if (project.pinned == pinned) return@guarded LocalProjectWriteResult.Committed(read.snapshot, id, replayed = true)
+            commit(
+                read,
+                read.snapshot.copy(
+                    revision = nextRevision(read.snapshot),
+                    projects = read.snapshot.projects.map { if (it.id == id) it.copy(pinned = pinned) else it },
+                ),
+                id,
+                isCurrent,
+            )
+        }
+
+    override suspend fun remove(binding: LocalProjectBinding, id: LocalProjectId, isCurrent: () -> Boolean): LocalProjectWriteResult =
+        guarded<LocalProjectWriteResult>({ LocalProjectWriteResult.Failed(it) }) {
+            verify(binding, isCurrent)
+            val read = read(binding, isCurrent)
+            if (read.snapshot.project(id) == null) reject("项目不存在或不属于当前本机 Host。")
+            commit(
+                read,
+                read.snapshot.copy(
+                    revision = nextRevision(read.snapshot),
+                    projects = read.snapshot.projects.filterNot { it.id == id },
+                    memberships = read.snapshot.memberships.filterNot { it.projectId == id },
+                ),
+                id,
+                isCurrent,
+            )
         }
 
     override suspend fun validateRoot(binding: LocalProjectBinding, id: LocalProjectId, root: LocalProjectRoot, isCurrent: () -> Boolean): LocalProjectRootResult =
@@ -62,7 +151,7 @@ public class DesktopLocalProjectRepository(
             verify(binding, isCurrent)
             val read = read(binding, isCurrent)
             val project = read.snapshot.project(id) ?: reject("所选项目不存在或不属于当前 Host。")
-            if (project.roots.single() != root) reject("项目目录已被替换，请重新选择。")
+            if (root !in project.roots) reject("项目目录已被替换，请重新选择。")
             if (directory(root.path, isCurrent) != root) reject("目录的真实路径已改变，请重新绑定目录。")
             checkCurrent(isCurrent)
             LocalProjectRootResult.Ready(ValidatedLocalProjectTarget(binding, id, root))
@@ -85,15 +174,26 @@ public class DesktopLocalProjectRepository(
             if (directory(cwd, isCurrent) != target.root) reject("已创建 session 的真实 cwd 与提交时目录不匹配。")
             val read = read(target.binding, isCurrent)
             val project = read.snapshot.project(target.projectId) ?: reject("提交时项目已不存在。")
-            if (project.roots.single() != target.root) reject("提交后项目 root 已替换；不能关联旧目录的 session。")
+            if (target.root !in project.roots) reject("提交后项目 root 已替换；不能关联旧目录的 session。")
             val membership = LocalProjectMembership(target.projectId, session)
             val existing = read.snapshot.memberships.firstOrNull { it.session.id == session.id }
             if (existing != null) {
                 if (existing != membership) reject("Session 已有不同的项目归属或摘要。")
                 return@guarded LocalProjectWriteResult.Committed(read.snapshot, target.projectId, replayed = true)
             }
-            commit(read, read.snapshot.copy(revision = nextRevision(read.snapshot), memberships = read.snapshot.memberships + membership),
-                target.projectId, isCurrent)
+            val now = maxOf(project.updatedAtEpochMillis, clock().coerceAtLeast(0L))
+            commit(
+                read,
+                read.snapshot.copy(
+                    revision = nextRevision(read.snapshot),
+                    projects = read.snapshot.projects.map {
+                        if (it.id == target.projectId) it.copy(updatedAtEpochMillis = now) else it
+                    },
+                    memberships = read.snapshot.memberships + membership,
+                ),
+                target.projectId,
+                isCurrent,
+            )
         }
 
     private suspend fun verify(binding: LocalProjectBinding, isCurrent: () -> Boolean) {

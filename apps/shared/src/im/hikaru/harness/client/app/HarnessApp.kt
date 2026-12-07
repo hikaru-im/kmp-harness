@@ -82,7 +82,14 @@ import im.hikaru.harness.client.plugins.PluginsManagementNavigator
 import im.hikaru.harness.client.plugins.PluginsManagementCategory
 import im.hikaru.harness.client.plugins.McpExternalUrlOpener
 import im.hikaru.harness.client.plugins.McpManagementController
-import im.hikaru.harness.client.plugins.McpManagementPage
+import im.hikaru.harness.client.plugins.McpManagementState
+import im.hikaru.harness.client.plugins.SettingsPluginsPage
+import im.hikaru.harness.client.plugins.SkillEntry
+import im.hikaru.harness.client.plugins.SkillId
+import im.hikaru.harness.client.plugins.SkillsController
+import im.hikaru.harness.client.plugins.SkillsPage
+import im.hikaru.harness.client.plugins.SkillsRepository
+import im.hikaru.harness.client.plugins.SkillsState
 import im.hikaru.harness.client.plugins.PluginScope
 import im.hikaru.harness.client.plugins.PluginAccountId
 import im.hikaru.harness.client.plugins.PluginId
@@ -196,6 +203,8 @@ import im.hikaru.harness.client.scheduling.ScheduledDestination
 import im.hikaru.harness.client.scheduling.ScheduledLoadPhase
 import im.hikaru.harness.client.scheduling.ScheduledManagementNavigator
 import im.hikaru.harness.client.scheduling.ScheduledManagementPage
+import im.hikaru.harness.client.scheduling.ScheduledPageEditorOverlay
+import im.hikaru.harness.client.scheduling.beginCreateWithDefaults
 import im.hikaru.harness.client.scheduling.ScheduledManagementState
 import im.hikaru.harness.client.scheduling.ScheduledModelRef
 import im.hikaru.harness.client.scheduling.SystemScheduledClock
@@ -224,6 +233,7 @@ import im.hikaru.harness.client.page.LocalProjectDetailPage
 import im.hikaru.harness.client.page.LocalProjectPicker
 import im.hikaru.harness.client.page.localProjectsForBinding
 import im.hikaru.harness.client.page.LocalProjectEditorDialog
+import im.hikaru.harness.client.page.LocalProjectRemoveDialog
 import im.hikaru.harness.client.page.message
 import im.hikaru.harness.client.shell.WorkspaceProjectNode
 import im.hikaru.harness.client.shell.WorkspaceItemNode
@@ -293,6 +303,7 @@ public fun HarnessApp(
     shellLayoutRepository: ShellLayoutRepository? = null,
     shortcutsRepository: ShortcutsRepository? = null,
     installedPluginRepository: InstalledPluginRepository = UnavailablePluginRepository,
+    skillsRepository: SkillsRepository? = null,
     onOpenExternalUrl: McpExternalUrlOpener? = null,
     composerAttachmentPicker: (() -> List<ComposerAttachment>)? = null,
     composerAttachmentReader: ComposerAttachmentReader = im.hikaru.harness.client.conversation.UnavailableComposerAttachmentReader,
@@ -311,6 +322,7 @@ public fun HarnessApp(
     scheduledExecutorOwner: im.hikaru.harness.client.scheduling.ScheduledExecutorOwner? = null,
     scheduledExecutionRecoveryEnabled: Boolean = true,
     localProjectRepository: LocalProjectRepository = UnavailableLocalProjectRepository,
+    localProjectDirectoryPicker: (suspend () -> List<String>)? = null,
     projectFileSearch: im.hikaru.harness.client.projects.ProjectFileSearch = im.hikaru.harness.client.projects.UnavailableProjectFileSearch,
     managedWorktreeRepository: im.hikaru.harness.client.git.ManagedWorktreeRepository? = null,
     terminalLaunchProvider: im.hikaru.harness.client.panels.TerminalLaunchProvider =
@@ -361,6 +373,7 @@ public fun HarnessApp(
     // The navigator's status filter is UI state (like navigator mode); the page owns the real tasks.
     var scheduledStatusFilter by remember { mutableStateOf<ScheduledTaskStatus?>(null) }
     var scheduledSort by remember { mutableStateOf(ScheduledTaskSort.Automatic) }
+    var scheduledPendingDeleteId by remember { mutableStateOf<String?>(null) }
     // The Workspace header search action reveals its inline search row; the sidebar keeps no permanent field.
     var navigatorSearchOpen by remember { mutableStateOf(false) }
     var accountMenu by remember { mutableStateOf(AccountMenuState(isOpen = initialAccountMenuOpen)) }
@@ -557,6 +570,13 @@ public fun HarnessApp(
     LaunchedEffect(localProjects, projectBinding) { localProjects.bind(projectBinding) }
     var projectEditorOpen by remember(projectBinding) { mutableStateOf(false) }
     var editingProject by remember(projectBinding) { mutableStateOf<LocalProject?>(null) }
+    var removingProject by remember(projectBinding) { mutableStateOf<LocalProject?>(null) }
+    var projectsQuery by remember(projectBinding) { mutableStateOf((navigation.currentPage as? PageId.Projects)?.query.orEmpty()) }
+    LaunchedEffect(page) {
+        if (page is PageId.Projects) {
+            projectsQuery = page.query
+        }
+    }
     var projectPreparationError by remember(projectBinding) { mutableStateOf<String?>(null) }
     // `settings.worktrees.row.newChat`: a working directory bound for the next Home creation. It only
     // records the pending directory; nothing is created or written until the user sends a message.
@@ -694,6 +714,14 @@ public fun HarnessApp(
     }
     LaunchedEffect(mcpManagement, pluginScope, verifiedConversationConnection, transport) {
         mcpManagement.bind(pluginScope, verifiedConversationConnection?.mcp)
+    }
+    val skillsScopeKey = pluginScope?.toString().orEmpty()
+    val skillsController = remember(skillsRepository, skillsScopeKey) {
+        SkillsController(repository = skillsRepository, initialScope = skillsScopeKey)
+    }
+    val skillsState by key(skillsController) { skillsController.state.collectAsState() }
+    LaunchedEffect(skillsController) {
+        skillsController.load()
     }
     DisposableEffect(plugins, managedPlugins) {
         onDispose {
@@ -1171,7 +1199,7 @@ public fun HarnessApp(
     }
     val fileSearchTarget = if (searchProject != null && projectBinding != null)
         im.hikaru.harness.client.projects.ProjectFileSearchTarget(projectBinding, searchProject) else null
-    val shortcutBlocked by rememberUpdatedState(projectEditorOpen || navigatorSearchOpen || accountMenu.isOpen || exploreMenu.isOpen || navigation.overlay != OverlayId.None)
+    val shortcutBlocked by rememberUpdatedState(projectEditorOpen || removingProject != null || navigatorSearchOpen || accountMenu.isOpen || exploreMenu.isOpen || navigation.overlay != OverlayId.None)
     val shortcutConsumer by rememberUpdatedState<(ShortcutCommand) -> Boolean>({ command ->
         when (command) {
             ShortcutCommand.Settings -> { selectPage(PageId.Settings(SettingsSection.General)); true }
@@ -1530,17 +1558,37 @@ public fun HarnessApp(
 
                 PageId.Library -> LibraryPlaceholderPage()
 
-                is PageId.Projects -> LocalProjectsPage(localProjectsState, current.query,
-                    onQueryChange = { navigation = navigation.copy(currentPage = PageId.Projects(it)) },
-                    onCreate = { editingProject = null; projectEditorOpen = true },
+                is PageId.Projects -> LocalProjectsPage(
+                    state = localProjectsState,
+                    query = projectsQuery,
+                    onQueryChange = { projectsQuery = it },
+                    onCreate = { localProjects.clearMutationFailure(); editingProject = null; projectEditorOpen = true },
                     onRefresh = { localProjects.refresh() },
-                    onOpen = { selectPage(PageId.Project(it.value)) })
-
-                is PageId.Project -> LocalProjectDetailPage(localProjectsState, LocalProjectId(current.projectId), visibleConversationSessions,
-                    onBindDirectory = { editingProject = it; projectEditorOpen = true },
+                    onOpen = { selectPage(PageId.Project(it.value)) },
+                    liveSessions = visibleConversationSessions,
                     onStart = { localProjects.select(it); selectPage(PageId.Home) },
                     onOpenSession = { selectPage(PageId.Thread(it.id.value)) },
-                    onRefresh = { localProjects.refresh() })
+                    onEdit = { localProjects.clearMutationFailure(); editingProject = it; projectEditorOpen = true },
+                    onTogglePin = { localProjects.setPinned(it.id, !it.pinned) },
+                    onRemove = { localProjects.clearMutationFailure(); removingProject = it },
+                    onArchiveChats = { ids ->
+                        conversationScope.launch {
+                            ids.forEach { id ->
+                                val summary = currentConversationSessions.firstOrNull { it.id == id } ?: return@forEach
+                                if (!summary.archived && summary.archiveAvailable) {
+                                    conversation.manage(summary.id, ConversationCommand.ToggleArchive)?.await()
+                                }
+                            }
+                        }
+                    },
+                )
+
+                is PageId.Project -> LocalProjectDetailPage(localProjectsState, LocalProjectId(current.projectId), visibleConversationSessions,
+                    onBindDirectory = { localProjects.clearMutationFailure(); editingProject = it; projectEditorOpen = true },
+                    onStart = { localProjects.select(it); selectPage(PageId.Home) },
+                    onOpenSession = { selectPage(PageId.Thread(it.id.value)) },
+                    onRefresh = { localProjects.refresh() },
+                    onBack = { selectPage(PageId.Projects()) })
 
                 is PageId.ScheduledTasks ->
                     if (scheduledBindingReady) {
@@ -1564,6 +1612,9 @@ public fun HarnessApp(
                                 onQueryChange = onScheduledQueryChange,
                                 calendar = scheduleCalendar,
                                 nowEpochMillis = scheduledNow,
+                                pendingDeleteTaskId = scheduledPendingDeleteId,
+                                onPendingDeleteDismiss = { scheduledPendingDeleteId = null },
+                                renderEditorInternally = false,
                                 onOpenRun = { id ->
                                     if (scheduledBindingReady && scheduledConnected && localSchedulingAllowed) {
                                         selectPage(PageId.Thread(id.value))
@@ -1604,18 +1655,37 @@ public fun HarnessApp(
                 )
 
 
-                // The Settings row routes here instead of into SettingsSection.Plugins, so this
-                // page carries the plugin panel's semantic identity too (M0 / SET-01 / SET-02).
                 PageId.Plugins -> Box(
                     Modifier.fillMaxSize().semantics {
                         testTag = SettingsPanelCatalog.panelTestTag("plugins")
                     },
                 ) {
-                    if (pluginsCategory == PluginsManagementCategory.Mcps) {
-                        McpManagementPage(mcpState, mcpManagement,
-                            externalUrlAvailable = onOpenExternalUrl != null)
-                    } else {
-                        InstalledPluginsPage(pluginsState, pluginAction)
+                    when (pluginsCategory) {
+                        PluginsManagementCategory.Plugins -> InstalledPluginsPage(
+                            state = pluginsState,
+                            onAction = pluginAction,
+                            onOpenSettings = { selectPage(PageId.Settings(SettingsSection.Plugins)) },
+                        )
+                        PluginsManagementCategory.Skills -> SkillsPage(
+                            state = skillsState,
+                            onSearchChange = skillsController::setSearchQuery,
+                            onRefresh = { conversationScope.launch { skillsController.load() } },
+                            onOpenSettings = { selectPage(PageId.Settings(SettingsSection.Plugins, childTab = "skills")) },
+                            onAddSkill = {
+                                conversation.updateDraft("帮我创建一个技能")
+                                selectPage(PageId.Home)
+                            },
+                            onSelectScope = skillsController::selectScope,
+                            onOpenDetail = skillsController::openDetail,
+                            onCloseDetail = skillsController::closeDetail,
+                            onToggleEnabled = { id, enabled -> conversationScope.launch { skillsController.setEnabled(id, enabled) } },
+                            onRemoveSkill = { id -> conversationScope.launch { skillsController.remove(id) } },
+                            onTrySkill = { skill ->
+                                skillsController.closeDetail()
+                                conversation.updateDraft(skill.tryPrompt)
+                                selectPage(PageId.Home)
+                            },
+                        )
                     }
                 }
                 is PageId.PluginDetail -> InstalledPluginDetailPage(pluginsState, pluginAction)
@@ -1664,6 +1734,19 @@ public fun HarnessApp(
                     globalHotkeyState = globalHotkeyState,
                     pluginsState = pluginsState,
                     onPluginAction = pluginAction,
+                    mcpState = mcpState,
+                    mcpController = mcpManagement,
+                    mcpExternalUrlAvailable = onOpenExternalUrl != null,
+                    skillsState = skillsState,
+                    onSkillToggleEnabled = { id, enabled -> conversationScope.launch { skillsController.setEnabled(id, enabled) } },
+                    onSkillOpenDetail = skillsController::openDetail,
+                    onSkillCloseDetail = skillsController::closeDetail,
+                    onSkillRemove = { id -> conversationScope.launch { skillsController.remove(id) } },
+                    onTrySkill = { skill ->
+                        skillsController.closeDetail()
+                        conversation.updateDraft(skill.tryPrompt)
+                        selectPage(PageId.Home)
+                    },
                     gitPreferencesRepository = gitPreferencesRepository,
                     git = git,
                     gitState = gitState,
@@ -1759,7 +1842,7 @@ public fun HarnessApp(
                     state = scheduledState,
                     query = scheduledQuery,
                     onQueryChange = onScheduledQueryChange,
-                    onNew = { if (scheduledBindingReady) scheduledRepository.beginCreate() },
+                    onNew = { if (scheduledBindingReady) scheduledRepository.beginCreateWithDefaults(scheduleCalendar) },
                     onSelect = { id -> if (scheduledBindingReady) scheduledRepository.selectTask(id) },
                     onRetry = { if (scheduledBindingReady) schedulingActionScope.launch { scheduledRepository.load() } },
                     calendar = scheduleCalendar,
@@ -1767,7 +1850,32 @@ public fun HarnessApp(
                     statusFilter = scheduledStatusFilter,
                     onStatusFilterChange = { scheduledStatusFilter = it },
                     sort = scheduledSort,
-                    onSortChange = { scheduledSort = it },
+                    onSortChange = null,
+                    onTogglePause = { id, paused ->
+                        if (scheduledBindingReady) {
+                            schedulingActionScope.launch {
+                                scheduledRepository.setPaused(id, paused)
+                            }
+                        }
+                    },
+                    onRunNow = { id ->
+                        if (scheduledBindingReady) {
+                            schedulingActionScope.launch {
+                                scheduledRepository.runNow(id)
+                            }
+                        }
+                    },
+                    onEdit = { id ->
+                        if (scheduledBindingReady) {
+                            scheduledRepository.beginEdit(id)
+                        }
+                    },
+                    onDeleteRequest = { id ->
+                        if (scheduledBindingReady) {
+                            scheduledRepository.selectTask(id)
+                            scheduledPendingDeleteId = id
+                        }
+                    },
                 )
             },
             pluginsNavigatorContent = pluginsState?.let { pluginState ->
@@ -1783,18 +1891,24 @@ public fun HarnessApp(
                                 pluginAction(InstalledPluginsAction.SetEnabledOnly(enabled))
                             }
                         },
-                        onSelect = { pluginAction(InstalledPluginsAction.Select(it)) },
+                        onSelect = {
+                            pluginsCategory = PluginsManagementCategory.Plugins
+                            pluginAction(InstalledPluginsAction.Select(it))
+                        },
                         onRetry = { pluginAction(InstalledPluginsAction.Refresh) },
                         selectedCategory = pluginsCategory,
                         onSelectCategory = { category ->
                             pluginsCategory = category
+                            if (page is PageId.PluginDetail) {
+                                pluginAction(InstalledPluginsAction.Back)
+                            }
                             dismissFloatingPluginsNavigator()
                         },
                     )
                 }
             },
             onOpenProjectContext = { projectId -> selectPage(PageId.Project(projectId)) },
-            onNewProject = { editingProject = null; projectEditorOpen = true },
+            onNewProject = { localProjects.clearMutationFailure(); editingProject = null; projectEditorOpen = true },
             onOpenProjects = { selectPage(PageId.Projects()) },
             modifier = modifier.onSizeChanged { shellWidthPx = it.width },
             composer = composer,
@@ -1942,6 +2056,12 @@ public fun HarnessApp(
                         state = toasts,
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = HarnessToastTopInset),
                     )
+                    if (page is PageId.ScheduledTasks && scheduledBindingReady) {
+                        ScheduledPageEditorOverlay(
+                            repository = scheduledRepository,
+                            calendar = scheduleCalendar,
+                        )
+                    }
                     if (navigation.overlay == OverlayId.FileSearch) {
                         im.hikaru.harness.client.projects.ProjectFileSearchDialog(
                             target = fileSearchTarget, search = projectFileSearch,
@@ -1949,17 +2069,60 @@ public fun HarnessApp(
                         )
                     }
                     if (projectEditorOpen) key(projectBinding) {
-                        LocalProjectEditorDialog(localProjectsState, editingProject,
-                            onDismiss = { projectEditorOpen = false }, onCreate = saveProject,
-                            onRetryCreate = { localProjectsState.pendingCreate?.let(saveProject) },
-                            onBind = { id, directory ->
+                        LocalProjectEditorDialog(
+                            state = localProjectsState,
+                            project = editingProject,
+                            onDismiss = { projectEditorOpen = false; localProjects.clearMutationFailure() },
+                            onCreate = saveProject,
+                            onUpdate = { request ->
                                 val capturedBinding = projectBinding
-                                val job = localProjects.bindDirectory(id, directory)
+                                val job = localProjects.update(request)
                                 if (job != null) conversationScope.launch {
                                     job.join()
-                                    if (capturedBinding != null && localProjects.isBoundTo(capturedBinding) && localProjects.state.value.mutationFailure == null) projectEditorOpen = false
+                                    if (capturedBinding != null && localProjects.isBoundTo(capturedBinding) && localProjects.state.value.mutationFailure == null) {
+                                        projectEditorOpen = false
+                                    }
                                 }
-                            })
+                            },
+                            onRetryCreate = { localProjectsState.pendingCreate?.let(saveProject) },
+                            onPickDirectories = localProjectDirectoryPicker,
+                            onRequestRemove = { target -> removingProject = target },
+                            remoteHostNames = availableHosts
+                                .filter { it.hostId != projectBinding?.owner?.hostId }
+                                .map { it.displayName.ifBlank { it.hostId.value } },
+                            onAddRemoteHost = {
+                                projectEditorOpen = false
+                                localProjects.clearMutationFailure()
+                                selectPage(PageId.Settings(SettingsSection.Connections))
+                            },
+                        )
+                    }
+                    removingProject?.let { target ->
+                        key(projectBinding, target.id) {
+                            LocalProjectRemoveDialog(
+                                project = target,
+                                busy = localProjectsState.mutation != null,
+                                onDismiss = { removingProject = null },
+                                onConfirm = {
+                                    val capturedBinding = projectBinding
+                                    val job = localProjects.remove(target.id)
+                                    if (job != null) conversationScope.launch {
+                                        job.join()
+                                        if (capturedBinding != null && localProjects.isBoundTo(capturedBinding) && localProjects.state.value.mutationFailure == null) {
+                                            removingProject = null
+                                            if (editingProject?.id == target.id) {
+                                                editingProject = null
+                                                projectEditorOpen = false
+                                            }
+                                            val currentPage = navigation.currentPage
+                                            if (currentPage is PageId.Project && currentPage.projectId == target.id.value) {
+                                                selectPage(PageId.Projects())
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -2291,6 +2454,15 @@ private fun SettingsScreen(
     globalHotkeyState: GlobalHotkeyState,
     pluginsState: InstalledPluginsState,
     onPluginAction: (InstalledPluginsAction) -> Unit,
+    mcpState: McpManagementState,
+    mcpController: McpManagementController,
+    mcpExternalUrlAvailable: Boolean,
+    skillsState: SkillsState,
+    onSkillToggleEnabled: (SkillId, Boolean) -> Unit,
+    onSkillOpenDetail: (SkillId) -> Unit,
+    onSkillCloseDetail: () -> Unit,
+    onSkillRemove: (SkillId) -> Unit,
+    onTrySkill: (SkillEntry) -> Unit,
     git: GitController,
     gitState: GitState,
     gitBindingReady: Boolean,
@@ -2316,7 +2488,21 @@ private fun SettingsScreen(
             onModelsDiscoverDraft, onProviderConnect, onModelEnabled, onModelSelected)
         SettingsSection.Connections -> SettingsConnectionsPage(connectionsState, onConnectionsRefresh, onConnectionSelect)
         SettingsSection.Shortcuts -> SettingsShortcutsPage(shortcutsRepository, globalHotkeyState)
-        SettingsSection.Plugins -> InstalledPluginsPage(pluginsState, onPluginAction)
+        SettingsSection.Plugins -> SettingsPluginsPage(
+            pluginsState = pluginsState,
+            onPluginAction = onPluginAction,
+            mcpState = mcpState,
+            mcpController = mcpController,
+            onBrowseDirectory = onOpenPlugins,
+            externalUrlAvailable = mcpExternalUrlAvailable,
+            skillsState = skillsState,
+            onSkillToggleEnabled = onSkillToggleEnabled,
+            onSkillOpenDetail = onSkillOpenDetail,
+            onSkillCloseDetail = onSkillCloseDetail,
+            onSkillRemove = onSkillRemove,
+            onTrySkill = onTrySkill,
+            initialTab = route.childTab,
+        )
         SettingsSection.Git -> SettingsGitPreferencesPage(gitPreferencesRepository)
         SettingsSection.Worktrees -> BoundWorktreesSettingsPage(
             git, gitState, gitBindingReady, gitUnavailableReason, gitCwdChoices,
@@ -2375,12 +2561,18 @@ private fun BoundWorktreesSettingsPage(
     val title = "工作树"
     val tag = "worktrees-page"
     if (!bindingReady || unavailableReason != null) {
-        SettingsFormFrame(title, tag) {
-            HarnessText(
-                unavailableReason ?: "正在绑定当前 Host…",
-                Modifier.semantics { testTag = if (unavailableReason == null) "git-binding-loading" else "git-unavailable" },
-                color = HarnessTokens.Colors.TextMuted,
-            )
+        SettingsFormFrame(title, tag, subtitle = "管理项目的独立工作副本") {
+            im.hikaru.harness.client.git.WorktreeCreationAndCleanupSection(worktreeSettings, onSaveWorktreeSettings)
+            im.hikaru.harness.client.page.SettingsFormSection("托管的工作树") {
+                Box(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+                    HarnessText(
+                        unavailableReason ?: "正在绑定当前 Host…",
+                        Modifier.semantics { testTag = if (unavailableReason == null) "git-binding-loading" else "git-unavailable" },
+                        color = HarnessTokens.Colors.TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
         }
         return
     }

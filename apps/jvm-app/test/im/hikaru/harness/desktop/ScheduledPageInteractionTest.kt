@@ -36,25 +36,26 @@ class ScheduledPageInteractionTest {
             }
         }
 
-    @Test fun allSixExampleCardsOnlyPrefillCancelableDrafts() = runSkikoComposeUiTest(size = Size(600f, 800f)) {
+    @Test fun landingNewTaskButtonOpensCancelableCreateModalWithoutWriting() = runSkikoComposeUiTest(size = Size(600f, 800f)) {
         ScheduledPageTestSupport().use { f ->
             setContent { ScheduledPageTestSurface(f.repository) }
-            for (id in listOf("workspace", "changes", "notes", "todos", "docs", "review")) {
-                onNodeWithTag("scheduled-template:$id").scheduledMouseClick()
-                onNodeWithTag("scheduled-editor").assertExists()
-                runOnIdle {
-                    val draft = assertNotNull(f.repository.state.value.draft)
-                    assertTrue(draft.name.isNotBlank() && draft.prompt.isNotBlank())
-                    assertNull(draft.target)
-                    assertNull(draft.model)
-                    assertEquals(f.tasks, f.repository.state.value.effective!!.tasks)
-                    assertEquals(f.runs, f.repository.state.value.effective!!.runs)
-                    assertEquals(0, f.store.writes.get())
-                    assertEquals(0, f.connection.executionCalls.get())
-                }
-                onNodeWithTag("scheduled-save").performScrollTo().assertIsNotEnabled()
-                onNodeWithTag("scheduled-cancel").scheduledMouseClick()
+            onNodeWithTag("scheduled-landing-icon").assertExists()
+            onNodeWithTag("scheduled-management-title").assertTextEquals("安排任务")
+            onNodeWithTag("scheduled-landing-new-task").scheduledMouseClick()
+            onNodeWithTag("scheduled-editor").assertTextEquals("设置定时任务")
+            onNodeWithTag("scheduled-name").assertDoesNotExist()
+            runOnIdle {
+                val draft = assertNotNull(f.repository.state.value.draft)
+                assertEquals(f.target, draft.target)
+                assertEquals(f.model, draft.model)
+                assertEquals(f.tasks, f.repository.state.value.effective!!.tasks)
+                assertEquals(f.runs, f.repository.state.value.effective!!.runs)
+                assertEquals(0, f.store.writes.get())
+                assertEquals(0, f.connection.executionCalls.get())
             }
+            onNodeWithTag("scheduled-save").assertIsNotEnabled()
+            onNodeWithTag("scheduled-cancel").scheduledMouseClick()
+            onNodeWithTag("scheduled-editor").assertDoesNotExist()
             onNodeWithTag("scheduled-landing").assertExists()
         }
     }
@@ -64,21 +65,21 @@ class ScheduledPageInteractionTest {
             ScheduledPageTestSupport(includeRuns = false).use { f ->
                 setContent { ScheduledPageTestSurface(f.repository) }
                 onNodeWithTag("scheduled-new-task").scheduledMouseClick()
-                onNodeWithTag("scheduled-name").performTextReplacement("Discard me")
+                onNodeWithTag("scheduled-prompt").performTextReplacement("Discard me")
                 onNodeWithTag("scheduled-cancel").scheduledMouseClick()
                 runOnIdle { assertEquals(0, f.store.writes.get()); assertNull(f.repository.state.value.draft) }
                 onNodeWithTag("scheduled-new-task").scheduledMouseClick()
-                onNodeWithTag("scheduled-name").performTextReplacement("Created by mouse")
                 onNodeWithTag("scheduled-prompt").performScrollTo().performTextReplacement("Review this workspace only.")
-                onNodeWithTag("scheduled-target").scheduledMouseClick()
+                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
+                onNodeWithTag("scheduled-target").performScrollTo().scheduledMouseClick()
                 onNodeWithTag("scheduled-target-option:0").scheduledMouseClick()
-                onNodeWithTag("scheduled-model").scheduledMouseClick()
+                onNodeWithTag("scheduled-model").performScrollTo().scheduledMouseClick()
                 onNodeWithTag("scheduled-model-option:1").scheduledMouseClick()
-                onNodeWithTag("scheduled-frequency").scheduledMouseClick()
+                onNodeWithTag("scheduled-frequency").performScrollTo().scheduledMouseClick()
                 onNodeWithTag("scheduled-frequency-option:0").scheduledMouseClick()
                 onNodeWithTag("scheduled-interval").performScrollTo().performTextReplacement("2")
                 onNodeWithTag("scheduled-save").scheduledMouseClick()
-                onNodeWithTag("scheduled-detail-name").assertTextEquals("Created by mouse")
+                onNodeWithTag("scheduled-detail-name").assertTextEquals("Review this workspace only.")
                 runOnIdle {
                     val task = f.store.snapshot.tasks.last()
                     assertEquals(f.target, task.target)
@@ -87,13 +88,16 @@ class ScheduledPageInteractionTest {
                     assertEquals(2, (task.schedule as ScheduledRule.Hourly).intervalHours)
                 }
                 onNodeWithTag("scheduled-edit").scheduledMouseClick()
+                onNodeWithTag("scheduled-save").assertIsNotEnabled()
                 onNodeWithTag("scheduled-prompt").performScrollTo().performTextReplacement("Canceled edit")
-                onNodeWithTag("scheduled-cancel").scheduledMouseClick()
+                onNodeWithTag("scheduled-dialog-close").scheduledMouseClick()
                 onNodeWithTag("scheduled-detail-prompt").assertTextEquals("Review this workspace only.")
                 onNodeWithTag("scheduled-edit").scheduledMouseClick()
+                onNodeWithTag("scheduled-name").performTextReplacement("Created by mouse")
                 onNodeWithTag("scheduled-prompt").performScrollTo().performTextReplacement("Persisted edit")
                 onNodeWithTag("scheduled-save").scheduledMouseClick()
                 runOnIdle {
+                    assertEquals("Created by mouse", f.store.snapshot.tasks.last().name)
                     assertEquals("Persisted edit", f.store.snapshot.tasks.last().prompt)
                     assertEquals(2L, f.store.snapshot.tasks.last().revision)
                     assertEquals(ScheduledTaskStatus.Paused, f.store.snapshot.tasks.last().status)
@@ -156,8 +160,8 @@ class ScheduledPageInteractionTest {
             ScheduledPageTestSupport().use { f ->
                 val opened = mutableListOf<SessionId>()
                 setContent { ScheduledPageTestSurface(f.repository, onOpenRun = { opened += it }) }
-                onNodeWithTag("scheduled-execution-model").assertTextEquals("本机任务仅在应用运行期间执行；关闭应用后不再运行。")
                 onNodeWithTag("scheduled-task:task-1").scheduledMouseClick()
+                onNodeWithTag("scheduled-execution-model").performScrollTo().assertTextEquals("本机任务仅在应用运行期间执行；关闭应用后不再运行。")
                 onNodeWithTag("scheduled-run-now").assertIsNotEnabled()
                 onNodeWithTag("scheduled-blocked-runs").performScrollTo().assertIsDisplayed()
                 onNodeWithTag("scheduled-page-open-run:intent").performScrollTo().assertIsNotEnabled().performMouseInput { click() }
@@ -208,7 +212,7 @@ class ScheduledPageInteractionTest {
                 onNodeWithTag("scheduled-task:task-2").assertIsNotEnabled().performMouseInput { click() }
                 onNodeWithTag("scheduled-new-task").assertIsNotEnabled()
                 onNodeWithTag("scheduled-name").assertIsNotEnabled()
-                onNodeWithTag("scheduled-cancel").assertIsNotEnabled()
+                onNodeWithTag("scheduled-dialog-close").assertIsNotEnabled()
                 onNodeWithTag("scheduled-save").assertIsNotEnabled()
                 runOnIdle {
                     assertEquals("task-1", f.repository.state.value.selectedTaskId)
@@ -229,6 +233,7 @@ class ScheduledPageInteractionTest {
             ScheduledPageTestSupport().use { f ->
                 f.beginEdit()
                 setContent { ScheduledPageTestSurface(f.repository) }
+                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
                 onNodeWithTag("scheduled-target").scheduledMouseClick()
                 val oldOption = onNodeWithTag("scheduled-target-option:1").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
                 runOnIdle { f.repository.updateDraft { it.copy(name = "New draft revision") } }
@@ -269,6 +274,7 @@ class ScheduledPageInteractionTest {
                 second.beginEdit()
                 var repository by mutableStateOf(first.repository)
                 setContent { ScheduledPageTestSurface(repository) }
+                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
                 onNodeWithTag("scheduled-target").scheduledMouseClick()
                 val oldOption = onNodeWithTag("scheduled-target-option:1").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
                 runOnIdle { repository = second.repository }
@@ -291,17 +297,15 @@ class ScheduledPageInteractionTest {
                 val range = onNodeWithTag("scheduled-navigator-list").fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
                 assertTrue(range.value() > 0f)
                 onNodeWithTag("scheduled-edit").scheduledMouseClick()
-                onNodeWithTag("scheduled-target-value").assertTextContains(f.target.let { (it.destination as ScheduledDestination.Cwd).path }, substring = true)
-                onNodeWithTag("scheduled-target-value-copy").scheduledMouseClick()
-                onNodeWithTag("scheduled-target").scheduledMouseClick()
+                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
+                onNodeWithTag("scheduled-target").performScrollTo().scheduledMouseClick()
                 val bounds = onNodeWithTag("scheduled-target-menu").fetchSemanticsNode().boundsInRoot
                 assertTrue(bounds.width in 1f..600f && bounds.height in 1f..281f)
                 onNodeWithTag("scheduled-target-option:0").scheduledMouseClick()
-                onNodeWithTag("scheduled-model").scheduledMouseClick()
+                onNodeWithTag("scheduled-model").performScrollTo().scheduledMouseClick()
                 val modelBounds = onNodeWithTag("scheduled-model-menu").fetchSemanticsNode().boundsInRoot
                 assertTrue(modelBounds.width in 1f..600f && modelBounds.height in 1f..281f)
                 onNodeWithTag("scheduled-model-option:0").scheduledMouseClick()
-                onNodeWithTag("scheduled-model-value").assertTextContains(f.model.modelId, substring = true)
             }
         }
 
@@ -311,13 +315,14 @@ class ScheduledPageInteractionTest {
                 f.repository.bind(f.scope, ScheduledValidationContext(emptyList(), emptyList()))
                 setContent { ScheduledPageTestSurface(f.repository) }
                 onNodeWithTag("scheduled-new-task").assertIsNotEnabled()
-                onNodeWithTag("scheduled-template:workspace").assertIsNotEnabled()
+                onNodeWithTag("scheduled-landing-new-task").assertIsNotEnabled()
                 onNodeWithTag("scheduled-task:task-1").scheduledMouseClick()
                 onNodeWithTag("scheduled-run-now").assertIsNotEnabled()
                 onNodeWithTag("scheduled-edit").scheduledMouseClick()
+                onNodeWithTag("scheduled-advanced-toggle").scheduledMouseClick()
                 onNodeWithTag("scheduled-target").performScrollTo().assertIsNotEnabled()
                 onNodeWithTag("scheduled-model").performScrollTo().assertIsNotEnabled()
-                onNodeWithTag("scheduled-save").performScrollTo().assertIsNotEnabled()
+                onNodeWithTag("scheduled-save").assertIsNotEnabled()
                 runOnIdle { assertEquals(0, f.store.writes.get()); assertEquals(f.tasks, f.store.snapshot.tasks) }
             }
         }

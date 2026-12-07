@@ -344,11 +344,21 @@ private fun ProjectMenu(
         ) {
             RailLabel(project.name, maxLines = 1)
             // Live appends the directory's own name in 49.8% white.
-            RailLabel(project.roots.single().path.trimEnd('/').substringAfterLast('/'), ConversationAppearance.tertiary,
+            RailLabel(project.primaryRoot.path.trimEnd('/').substringAfterLast('/'), ConversationAppearance.tertiary,
                 maxLines = 1)
         }
     }
-    // The live menu has no "no match" row: only the create action remains below the divider.
+    if (state.visibleProjects.isEmpty() && state.query.isNotBlank()) {
+        Box(
+            Modifier.fillMaxWidth()
+                .height(HarnessTokens.Composer.RailMenuRowHeight)
+                .padding(horizontal = HarnessTokens.Composer.RailChipInsetX)
+                .semantics { testTag = "local-project-picker-empty" },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            RailLabel("未找到项目", ConversationAppearance.tertiary, maxLines = 1)
+        }
+    }
     if (state.visibleProjects.isNotEmpty() || state.query.isNotBlank()) Divider()
     RailMenuRow(
         selected = false,
@@ -356,14 +366,13 @@ private fun ProjectMenu(
         onClick = { if (selectable) onManage() },
         leading = { ConversationIcon(ConversationGlyph.PlusLarge, ConversationAppearance.ink) },
     ) { RailLabel("新建项目") }
-    if (selected != null) {
-        RailMenuRow(
-            selected = false,
-            testTag = "local-project-picker-item-none",
-            onClick = onClear,
-            leading = { ConversationIcon(ConversationGlyph.CrossLarge, ConversationAppearance.ink) },
-        ) { RailLabel("不在项目中工作") }
-    }
+    RailMenuRow(
+        selected = selected == null,
+        testTag = "local-project-picker-item-none",
+        onClick = onClear,
+        leading = { ConversationIcon(ConversationGlyph.CrossLarge, ConversationAppearance.ink) },
+        trailing = { if (selected == null) ConversationIcon(ConversationGlyph.CheckSmall, ConversationAppearance.ink) },
+    ) { RailLabel("不在项目中工作") }
 }
 
 @Composable

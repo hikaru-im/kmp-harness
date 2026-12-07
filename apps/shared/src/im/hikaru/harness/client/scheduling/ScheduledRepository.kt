@@ -111,23 +111,51 @@ public class ScheduledRepository(
         mutableState.update { it.copy(selectedTaskId = taskId) }
     }
 
-    public fun beginCreate(target: ScheduledTarget? = null) {
+    public fun beginCreate(
+        target: ScheduledTarget? = null,
+        model: ScheduledModelRef? = null,
+        zoneId: String = "UTC",
+    ) {
         val previous = state.value
         if (!previous.canMutate || previous.draft != null) return
         val id = newTaskId(previous.effective ?: return)
-        mutableState.value = previous.copy(draft = ScheduledDraft(id, null, target = target,
-            schedule = ScheduledRuleDraft(anchorEpochMillis = clock.nowEpochMillis())),
-            validationErrors = emptyMap(), mutationError = null)
+        mutableState.value = previous.copy(
+            draft = ScheduledDraft(
+                taskId = id,
+                expectedTaskRevision = null,
+                target = target,
+                schedule = ScheduledRuleDraft(
+                    zoneId = zoneId.trim().ifEmpty { "UTC" },
+                    anchorEpochMillis = clock.nowEpochMillis(),
+                ),
+                model = if (target is ScheduledTarget.Heartbeat) null else model,
+            ),
+            validationErrors = emptyMap(),
+            mutationError = null,
+        )
     }
 
     public fun beginEdit(taskId: String) {
         val previous = state.value
         if (!previous.canMutate || previous.draft != null) return
         val task = previous.tasks.firstOrNull { it.id == taskId } ?: return
-        mutableState.value = previous.copy(selectedTaskId = taskId,
-            draft = ScheduledDraft(task.id, task.revision, name = task.name, prompt = task.prompt,
-                target = task.target, schedule = task.schedule.toDraft(), model = task.model),
-            validationErrors = emptyMap(), mutationError = null)
+        mutableState.value = previous.copy(
+            selectedTaskId = taskId,
+            draft = ScheduledDraft(
+                taskId = task.id,
+                expectedTaskRevision = task.revision,
+                name = task.name,
+                prompt = task.prompt,
+                target = task.target,
+                schedule = task.schedule.toDraft(),
+                model = task.model,
+                notificationPolicy = task.notificationPolicy,
+                newChatPerRun = task.newChatPerRun,
+                reasoningEffort = task.reasoningEffort,
+            ),
+            validationErrors = emptyMap(),
+            mutationError = null,
+        )
     }
 
     /** Remains editable during save. Identity and optimistic revision cannot be forged by the form. */
@@ -170,8 +198,20 @@ public class ScheduledRepository(
                 return mutationFailure("任务已修改或删除；请重新读取并确认草稿。")
             }
             if (old.revision == Long.MAX_VALUE || oldTask?.revision == Long.MAX_VALUE) return mutationFailure("任务版本已超出支持范围。")
-            val task = ScheduledTask(draft.taskId, (oldTask?.revision ?: 0) + 1, draft.name.trim(), draft.prompt,
-                draft.target!!, draft.schedule.rule()!!, draft.model, ScheduledTaskStatus.Paused, clock.nowEpochMillis())
+            val task = ScheduledTask(
+                id = draft.taskId,
+                revision = (oldTask?.revision ?: 0) + 1,
+                name = draft.name.trim(),
+                prompt = draft.prompt,
+                target = draft.target!!,
+                schedule = draft.schedule.rule()!!,
+                model = draft.model,
+                status = ScheduledTaskStatus.Paused,
+                updatedAt = clock.nowEpochMillis(),
+                notificationPolicy = draft.notificationPolicy,
+                newChatPerRun = draft.newChatPerRun,
+                reasoningEffort = draft.reasoningEffort,
+            )
             val candidate = old.copy(revision = old.revision + 1,
                 tasks = if (oldTask == null) old.tasks + task else old.tasks.map { if (it.id == task.id) task else it },
                 cursors = old.cursors.filterNot { it.taskId == task.id })

@@ -1,0 +1,19 @@
+{
+  "schema": "replica-selectors/v1",
+  "components": {
+    "projects-list-heading": {
+      "root": "[data-projects-header]",
+      "parts": { "name": "button:first-child", "modified": "button:nth-child(2)" },
+      "target": "name",
+      "states": ["default", "hover", "focus"],
+      "theme": "dark"
+    },
+    "projects-list-row": {
+      "root": "[data-project-row-wrapper]:has(> [data-project-row]:only-child)",
+      "parts": { "row": "[data-project-row]", "nameGroup": "[data-project-row] > div:first-child" },
+      "target": "row",
+      "states": ["default", "hover"],
+      "theme": "dark"
+    }
+  }
+}

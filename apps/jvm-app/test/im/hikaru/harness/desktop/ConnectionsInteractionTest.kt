@@ -87,20 +87,16 @@ class ConnectionsInteractionTest {
         // this page used to print is gone, and no `settings.remoteConnections.*` key replaces them.
         onNodeWithText("当前没有可刷新的连接服务。").assertDoesNotExist()
         onNodeWithText("本机模式不支持切换远程 Host。").assertDoesNotExist()
-        onNodeWithText("尚无当前 Host 信息。").assertExists()
+        onNodeWithText("尚无当前 Host 信息。", substring = true).assertExists()
         // The empty list keeps its factual title; adding a connection is unavailable here.
         onNodeWithText("未找到设备连接。").performScrollTo().assertIsDisplayed()
         onNodeWithText("未找到设备连接。添加新连接即可开始使用").assertDoesNotExist()
         onAllNodes(SemanticsMatcher("a host supplied by describe/discovery") {
             it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("connections-host-")
         }).assertCountEquals(0)
-        onNodeWithTag("connections-ssh-add").performScrollTo().assertIsNotEnabled().performMouseInput { click() }
-        onNodeWithTag("connections-wsl-connect").performScrollTo().assertIsNotEnabled().performMouseInput { click() }
-        // `settings.remoteConnections.ssh.empty`: Codex describes the tab's purpose, and never
-        // explains a missing adapter. The disabled 添加 button is the whole signal.
-        onNodeWithText("通过 SSH 连接到远程设备").assertExists()
-        onNodeWithText("尚未接入 SSH 连接适配器，暂不可发现、添加或连接 SSH Host。").assertDoesNotExist()
-        onNodeWithText("尚未接入 WSL 连接适配器，暂不可发现或连接 WSL Host。").assertDoesNotExist()
+        // Unwired SSH / WSL placeholder section has been removed.
+        onNodeWithTag("connections-ssh-add").assertDoesNotExist()
+        onNodeWithTag("connections-wsl-connect").assertDoesNotExist()
         onNodeWithTag("connections-details-dialog").assertDoesNotExist()
     }
 

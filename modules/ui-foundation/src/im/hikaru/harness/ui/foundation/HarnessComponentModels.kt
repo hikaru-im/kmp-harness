@@ -26,6 +26,10 @@ public sealed interface HarnessMenuEntry {
         val destructive: Boolean = false,
         val shortcut: String? = null,
         val testTag: String = "menu:$key",
+        /** Optional muted secondary label (e.g. directory path beneath a folder basename). */
+        val secondaryText: String? = null,
+        /** Optional leading icon for action menus. */
+        val icon: HarnessIconName? = null,
         /** Opt-in cascading submenu; empty for all existing menu entries. */
         val children: List<Item> = emptyList(),
         val childrenTestTag: String? = null,

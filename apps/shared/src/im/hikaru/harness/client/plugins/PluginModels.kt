@@ -40,7 +40,18 @@ public data class InstalledPlugin(
     val version: String? = null,
     val source: String? = null,
     val enabled: PluginEnabledState = PluginEnabledState.Unknown,
-)
+    val ui: PluginInterface? = null,
+    val keywords: List<String> = emptyList(),
+) {
+    public val displayTitle: String
+        get() = ui?.displayName?.takeIf { it.isNotBlank() } ?: name
+
+    public val summaryDescription: String?
+        get() = ui?.shortDescription?.takeIf { it.isNotBlank() } ?: description
+
+    public val categoryLabel: String?
+        get() = ui?.category?.takeIf { it.isNotBlank() }
+}
 
 public enum class PluginCapabilityKind { McpServer, Hook, Script }
 
@@ -101,6 +112,8 @@ public data class InstalledPluginsState(
     val registrationDirectory: String? = null,
     val removeConfirmation: InstalledPlugin? = null,
     val hasLocalUpdateAdapter: Boolean = false,
+    val catalog: PluginLoadState<PluginCatalogSnapshot> = PluginLoadState.NotLoaded,
+    val hasMarketplaceAdapter: Boolean = false,
 ) {
     public val canManage: Boolean
         get() = scope != null && hasManagementAdapter && list is PluginLoadState.Success &&
@@ -132,7 +145,12 @@ public data class InstalledPluginsState(
                 (!enabledOnly || it.enabled == PluginEnabledState.Enabled) &&
                     (query.isEmpty() ||
                         it.name.contains(query, ignoreCase = true) ||
+                        it.displayTitle.contains(query, ignoreCase = true) ||
                         it.description?.contains(query, ignoreCase = true) == true ||
+                        it.ui?.shortDescription?.contains(query, ignoreCase = true) == true ||
+                        it.ui?.category?.contains(query, ignoreCase = true) == true ||
+                        it.ui?.developerName?.contains(query, ignoreCase = true) == true ||
+                        it.keywords.any { keyword -> keyword.contains(query, ignoreCase = true) } ||
                         it.source?.contains(query, ignoreCase = true) == true)
             }
         }

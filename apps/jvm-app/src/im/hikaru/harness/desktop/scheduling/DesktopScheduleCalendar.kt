@@ -66,6 +66,18 @@ public class DesktopScheduleCalendar : ScheduleCalendar {
         }
     } catch (_: java.time.DateTimeException) { null }
 
+    override fun zoneDisplayName(zoneId: String): String = try {
+        when (zoneId) {
+            "Asia/Shanghai", "Asia/Chongqing", "Asia/Harbin", "Asia/Urumqi" -> "中国标准时间"
+            "Asia/Singapore" -> "新加坡时间"
+            "Asia/Hong_Kong" -> "香港时间"
+            "Asia/Taipei" -> "台北时间"
+            "Asia/Tokyo" -> "日本标准时间"
+            "UTC", "Etc/UTC", "GMT" -> "UTC"
+            else -> ZoneId.of(zoneId).getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.SIMPLIFIED_CHINESE)
+        }
+    } catch (_: java.time.DateTimeException) { zoneId }
+
     private fun clock(at: java.time.ZonedDateTime): String =
         java.lang.String.format(java.util.Locale.ROOT, "%02d:%02d", at.hour, at.minute)
 

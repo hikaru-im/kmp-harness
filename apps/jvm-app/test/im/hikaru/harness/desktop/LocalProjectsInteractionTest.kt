@@ -1,11 +1,14 @@
 package im.hikaru.harness.desktop
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
+import androidx.compose.ui.unit.Density
 import im.hikaru.contracts.common.ApiResult
 import im.hikaru.contracts.harness.identity.HostDescription
 import im.hikaru.contracts.harness.identity.HostId
@@ -47,10 +50,15 @@ class LocalProjectsInteractionTest {
             Files.writeString(fixture.directory.resolve("outside.kt"), "outside project")
             runSkikoComposeUiTest(size = Size(1440f, 900f)) {
                 setContent {
-                    HarnessApp(fixture.connection, connectionTransport = ConnectionTransport.Local,
-                        localProjectRepository = fixture.repository, modelSettingsRepository = fixture.models,
+                    HarnessApp(
+                        fixture.connection,
+                        connectionTransport = ConnectionTransport.Local,
+                        localProjectRepository = fixture.repository,
+                        localProjectDirectoryPicker = { listOf(fixture.root.toString()) },
+                        modelSettingsRepository = fixture.models,
                         projectFileSearch = im.hikaru.harness.desktop.projects.DesktopProjectFileSearch(fixture.repository),
-                        themeMode = HarnessThemeMode.Light)
+                        themeMode = HarnessThemeMode.Light,
+                    )
                 }
                 waitUntil(timeoutMillis = 10_000) {
                     onAllNodes(hasTestTag("local-project-picker-open") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
@@ -59,8 +67,7 @@ class LocalProjectsInteractionTest {
                 onNodeWithTag("local-project-manage").performClick()
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("local-project-create").performClick()
-                fillProjectRegistration("Search project", fixture.root.toString())
-                onNodeWithTag("local-project-editor-save").performClick()
+                pickAndCreateProject("Search project")
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-save").fetchSemanticsNodes().isEmpty() }
                 onNodeWithTag("rail-home").performClick()
                 waitUntil(timeoutMillis = 10_000) {
@@ -93,9 +100,14 @@ class LocalProjectsInteractionTest {
             val alias = Files.createSymbolicLink(fixture.directory.resolve("root-alias"), fixture.root)
             runSkikoComposeUiTest(size = Size(1440f, 900f)) {
                 setContent {
-                    HarnessApp(fixture.connection, connectionTransport = ConnectionTransport.Local,
-                        localProjectRepository = fixture.repository, modelSettingsRepository = fixture.models,
-                        themeMode = HarnessThemeMode.Light)
+                    HarnessApp(
+                        fixture.connection,
+                        connectionTransport = ConnectionTransport.Local,
+                        localProjectRepository = fixture.repository,
+                        localProjectDirectoryPicker = { listOf(alias.toString()) },
+                        modelSettingsRepository = fixture.models,
+                        themeMode = HarnessThemeMode.Light,
+                    )
                 }
                 // Project management moved into the composer rail above the home editor.
                 waitUntil(timeoutMillis = 10_000) {
@@ -105,8 +117,7 @@ class LocalProjectsInteractionTest {
                 onNodeWithTag("local-project-manage").performClick()
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("local-project-create").assertIsEnabled().performClick()
-                fillProjectRegistration("Interaction project", alias.toString())
-                onNodeWithTag("local-project-editor-save").performClick()
+                pickAndCreateProject("Interaction project")
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-save").fetchSemanticsNodes().isEmpty() }
 
                 val registered = fixture.snapshot()
@@ -170,9 +181,14 @@ class LocalProjectsInteractionTest {
         try {
             runSkikoComposeUiTest(size = Size(1440f, 900f)) {
                 setContent {
-                    HarnessApp(connection, connectionTransport = ConnectionTransport.Local,
-                        localProjectRepository = repository, modelSettingsRepository = fixture.models,
-                        themeMode = HarnessThemeMode.Light)
+                    HarnessApp(
+                        connection,
+                        connectionTransport = ConnectionTransport.Local,
+                        localProjectRepository = repository,
+                        localProjectDirectoryPicker = { listOf(fixture.root.toString()) },
+                        modelSettingsRepository = fixture.models,
+                        themeMode = HarnessThemeMode.Light,
+                    )
                 }
                 // Project management moved into the composer rail above the home editor.
                 waitUntil(timeoutMillis = 10_000) {
@@ -182,8 +198,7 @@ class LocalProjectsInteractionTest {
                 onNodeWithTag("local-project-manage").performClick()
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("local-project-create").performClick()
-                fillProjectRegistration("Retry association project", fixture.root.toString())
-                onNodeWithTag("local-project-editor-save").performClick()
+                pickAndCreateProject("Retry association project")
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-save").fetchSemanticsNodes().isEmpty() }
                 val registered = fixture.snapshot()
                 val project = registered.projects.single()
@@ -273,7 +288,8 @@ class LocalProjectsInteractionTest {
                 val membership = persisted.memberships.single()
                 assertEquals(project.id, membership.projectId)
                 assertEquals(session, membership.session)
-                assertEquals(registered.projects, persisted.projects)
+                assertEquals(registered.projects.map { it.copy(updatedAtEpochMillis = 0L) }, persisted.projects.map { it.copy(updatedAtEpochMillis = 0L) })
+                assertTrue(persisted.projects.single().updatedAtEpochMillis >= registered.projects.single().updatedAtEpochMillis)
                 assertEquals(registered.createReceipts, persisted.createReceipts)
                 assertTrue(persisted.revision > registered.revision)
                 onNodeWithTag("local-project-attach-pending").assertDoesNotExist()
@@ -305,8 +321,13 @@ class LocalProjectsInteractionTest {
             val missing = fixture.directory.resolve("does-not-exist")
             runSkikoComposeUiTest(size = Size(1440f, 900f)) {
                 setContent {
-                    HarnessApp(fixture.connection, connectionTransport = ConnectionTransport.Local,
-                        localProjectRepository = fixture.repository, modelSettingsRepository = fixture.models)
+                    HarnessApp(
+                        fixture.connection,
+                        connectionTransport = ConnectionTransport.Local,
+                        localProjectRepository = fixture.repository,
+                        localProjectDirectoryPicker = { listOf(missing.toString()) },
+                        modelSettingsRepository = fixture.models,
+                    )
                 }
                 // Project management moved into the composer rail above the home editor.
                 waitUntil(timeoutMillis = 10_000) {
@@ -316,10 +337,14 @@ class LocalProjectsInteractionTest {
                 onNodeWithTag("local-project-manage").performClick()
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("local-project-create").performClick()
-                fillProjectRegistration("Invalid project", missing.toString())
-                onNodeWithTag("local-project-editor-save").performClick()
+                onNodeWithTag("local-project-directory-input").assertDoesNotExist()
+                onNodeWithTag("local-project-editor-save").assertIsNotEnabled()
+                pickAndCreateProject("Invalid project")
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-error").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("local-project-editor-error").assertTextContains("目录不存在", substring = true)
+                onNodeWithTag("local-project-name-input").assertTextEquals("Invalid project")
+                onNodeWithTag("local-project-source-row-0").assertTextContains("does-not-exist")
+                onNodeWithTag("local-project-editor-save").assertIsEnabled()
                 onNodeWithTag("local-project-editor-close").performClick()
                 onNodeWithTag("local-projects-empty").assertExists()
                 assertTrue(fixture.snapshot().projects.isEmpty())
@@ -338,8 +363,13 @@ class LocalProjectsInteractionTest {
         try {
             runSkikoComposeUiTest(size = Size(1440f, 900f)) {
                 setContent {
-                    HarnessApp(fixture.connection, connectionTransport = ConnectionTransport.Local,
-                        localProjectRepository = fixture.repository, modelSettingsRepository = fixture.models)
+                    HarnessApp(
+                        fixture.connection,
+                        connectionTransport = ConnectionTransport.Local,
+                        localProjectRepository = fixture.repository,
+                        localProjectDirectoryPicker = { listOf(fixture.root.toString()) },
+                        modelSettingsRepository = fixture.models,
+                    )
                 }
                 // Project management moved into the composer rail above the home editor.
                 waitUntil(timeoutMillis = 10_000) {
@@ -349,8 +379,7 @@ class LocalProjectsInteractionTest {
                 onNodeWithTag("local-project-manage").performClick()
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
                 onNodeWithTag("local-project-create").performClick()
-                fillProjectRegistration("Removed root", fixture.root.toString())
-                onNodeWithTag("local-project-editor-save").performClick()
+                pickAndCreateProject("Removed root")
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-save").fetchSemanticsNodes().isEmpty() }
                 val before = Files.readAllBytes(fixture.storeFile)
                 onNodeWithTag("rail-home").performClick()
@@ -377,19 +406,347 @@ class LocalProjectsInteractionTest {
             }
         } finally { fixture.close() }
     }
+
+    @Test
+    fun productionShellProjectsListUsesFull1344WidthAt2560AndStaysUsableWhenNarrow() {
+        val fixture = ProjectInteractionFixture()
+        try {
+            runSkikoComposeUiTest(size = Size(2560f, 1214f)) {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                        HarnessApp(
+                            fixture.connection,
+                            connectionTransport = ConnectionTransport.Local,
+                            localProjectRepository = fixture.repository,
+                            localProjectDirectoryPicker = { listOf(fixture.root.toString()) },
+                            modelSettingsRepository = fixture.models,
+                            themeMode = HarnessThemeMode.Dark,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 10_000) {
+                    onAllNodes(hasTestTag("local-project-picker-open") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("local-project-picker-open").performClick()
+                onNodeWithTag("local-project-manage").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
+                assertEquals(1344f, onNodeWithTag("local-project-header").fetchSemanticsNode().boundsInRoot.width, 1f)
+                onNodeWithTag("local-project-create").performClick()
+                pickAndCreateProject("Wide Shell Project")
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-save").fetchSemanticsNodes().isEmpty() }
+                val project = fixture.snapshot().projects.single()
+                val header = onNodeWithTag("local-project-header").fetchSemanticsNode().boundsInRoot
+                val columns = onNodeWithTag("local-projects-column-header").fetchSemanticsNode().boundsInRoot
+                val row = onNodeWithTag("local-project-row-${project.id.value}").fetchSemanticsNode().boundsInRoot
+                val nameGroup = onNodeWithTag("local-project-name-group-${project.id.value}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val updated = onNodeWithTag("local-project-updated-${project.id.value}", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+                val menu = onNodeWithTag("local-project-menu-${project.id.value}").fetchSemanticsNode().boundsInRoot
+                assertEquals(1344f, header.width, 1f)
+                assertEquals(1344f, columns.width, 1f)
+                assertEquals(1344f, row.width, 1f)
+                assertEquals(70f, row.height, 1f)
+                assertEquals(1120f, nameGroup.width, 2f)
+                assertEquals(64f, updated.width, 2f)
+                assertTrue(menu.right <= row.right + 1f && menu.left > row.left + 1200f,
+                    "Trailing menu anchor should sit at the right edge of the 1344px row: row=$row, menu=$menu")
+                onNodeWithTag("local-project-refresh").assertDoesNotExist()
+                onNodeWithTag("local-project-pin-${project.id.value}").assertIsDisplayed().assertIsEnabled()
+            }
+            runSkikoComposeUiTest(size = Size(600f, 800f)) {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                        HarnessApp(fixture.connection, connectionTransport = ConnectionTransport.Local,
+                            localProjectRepository = fixture.repository, modelSettingsRepository = fixture.models,
+                            themeMode = HarnessThemeMode.Dark)
+                    }
+                }
+                waitUntil(timeoutMillis = 10_000) {
+                    onAllNodes(hasTestTag("local-project-picker-open") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+                if (onAllNodesWithTag("navigator-scrim", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) {
+                    onNodeWithTag("navigator-scrim", useUnmergedTree = true).performMouseInput {
+                        click(androidx.compose.ui.geometry.Offset(width - 12f, centerY))
+                    }
+                    waitUntil(timeoutMillis = 10_000) {
+                        onAllNodesWithTag("navigator-overlay", useUnmergedTree = true).fetchSemanticsNodes().isEmpty()
+                    }
+                }
+                onNodeWithTag("local-project-picker-open").performClick()
+                onNodeWithTag("local-project-manage").performClick()
+                val project = fixture.snapshot().projects.single()
+                waitUntil(timeoutMillis = 10_000) {
+                    onAllNodesWithTag("local-project-row-${project.id.value}").fetchSemanticsNodes().isNotEmpty()
+                }
+                val header = onNodeWithTag("local-project-header").fetchSemanticsNode().boundsInRoot
+                val search = onNodeWithTag("local-project-search").fetchSemanticsNode().boundsInRoot
+                val row = onNodeWithTag("local-project-row-${project.id.value}").fetchSemanticsNode().boundsInRoot
+                assertTrue(header.right <= 600f && search.right <= 600f && row.right <= 600f)
+                onNodeWithTag("local-project-create").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("local-project-menu-${project.id.value}").assertIsDisplayed().assertIsEnabled()
+            }
+        } finally { fixture.close() }
+    }
+
+    @Test
+    fun createValidationFailurePreservesDraftAllowsCorrectionCancelClearsAndEditPersists() {
+        val fixture = ProjectInteractionFixture()
+        val secondRoot = Files.createDirectory(fixture.directory.resolve("second-source-root"))
+        val missing = fixture.directory.resolve("missing-root")
+        var nextPicked = listOf(missing.toString())
+        try {
+            runSkikoComposeUiTest(size = Size(1440f, 900f)) {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                        HarnessApp(
+                            fixture.connection,
+                            connectionTransport = ConnectionTransport.Local,
+                            localProjectRepository = fixture.repository,
+                            localProjectDirectoryPicker = { nextPicked },
+                            modelSettingsRepository = fixture.models,
+                            themeMode = HarnessThemeMode.Dark,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 10_000) {
+                    onAllNodes(hasTestTag("local-project-picker-open") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("local-project-picker-open").performClick()
+                onNodeWithTag("local-project-manage").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
+
+                onNodeWithTag("local-project-create").performClick()
+                val dialogBounds = onNodeWithTag("local-project-editor-dialog").fetchSemanticsNode().boundsInRoot
+                assertEquals(520f, dialogBounds.width, 1f)
+                onNodeWithTag("local-project-editor-dismiss").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("local-project-name-input").assertIsFocused()
+                onNodeWithTag("local-project-directory-input").assertDoesNotExist()
+                onNodeWithTag("local-project-sources-empty").assertIsDisplayed()
+                onNodeWithTag("local-project-device-selector").assertIsDisplayed().performClick()
+                onNodeWithTag("local-project-device-menu").assertIsDisplayed()
+                onNodeWithTag("local-project-device-local").assertIsDisplayed().assertTextContains("此电脑")
+                onNodeWithTag("local-project-device-remote-section").assertIsDisplayed().assertTextEquals("远程设备")
+                onNodeWithTag("local-project-device-remote-empty").assertIsDisplayed().assertTextEquals("未连接任何远程主机")
+                onNodeWithTag("local-project-device-add-remote").assertIsDisplayed().assertIsEnabled().assertTextContains("添加远程主机")
+                onNodeWithTag("local-project-device-local").performClick()
+                onNodeWithTag("local-project-device-menu").assertDoesNotExist()
+                onNodeWithTag("local-project-editor-save").assertIsNotEnabled()
+                val cancelBounds = onNodeWithTag("local-project-editor-close").fetchSemanticsNode().boundsInRoot
+                val saveBounds = onNodeWithTag("local-project-editor-save").fetchSemanticsNode().boundsInRoot
+                assertTrue(saveBounds.left >= cancelBounds.right, "Primary button should appear to the right of cancel")
+
+                // Even with a name entered, create stays disabled until at least one source folder is added.
+                onNodeWithTag("local-project-name-input").performTextReplacement("Recoverable Project")
+                onNodeWithTag("local-project-editor-save").assertIsNotEnabled()
+
+                // Pick a missing folder, trust dialog opens; cancel keeps draft, confirm triggers validation error & preserves draft.
+                nextPicked = listOf(missing.toString())
+                onNodeWithTag("local-project-add-folder").performClick()
+                onNodeWithTag("local-project-source-row-0").assertTextContains("missing-root")
+                onNodeWithTag("local-project-editor-save").assertIsEnabled().performClick()
+                onNodeWithTag("local-project-trust-dialog").assertIsDisplayed()
+                onNodeWithTag("local-project-trust-paths").assertTextContains(missing.toString(), substring = true)
+                onNodeWithTag("local-project-trust-cancel").performClick()
+                onNodeWithTag("local-project-trust-dialog").assertDoesNotExist()
+                onNodeWithTag("local-project-name-input").assertTextEquals("Recoverable Project")
+                onNodeWithTag("local-project-source-row-0").assertTextContains("missing-root")
+
+                onNodeWithTag("local-project-editor-save").performClick()
+                onNodeWithTag("local-project-trust-confirm").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-error").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("local-project-editor-error").assertTextContains("目录不存在", substring = true)
+                onNodeWithTag("local-project-name-input").assertTextEquals("Recoverable Project")
+                onNodeWithTag("local-project-source-row-0").assertTextContains("missing-root")
+
+                // Cancel and reopen clears unsaved create draft and previous validation error.
+                onNodeWithTag("local-project-editor-close").performClick()
+                onNodeWithTag("local-project-editor-dialog").assertDoesNotExist()
+                onNodeWithTag("local-project-create").performClick()
+                onNodeWithTag("local-project-name-input").assertIsFocused().assertTextEquals("")
+                onNodeWithTag("local-project-sources-empty").assertIsDisplayed()
+                onNodeWithTag("local-project-editor-error").assertDoesNotExist()
+
+                // Reproduce failure, replace invalid source via remove + add valid folder, then trust & create.
+                onNodeWithTag("local-project-name-input").performTextReplacement("Recoverable Project")
+                nextPicked = listOf(missing.toString())
+                onNodeWithTag("local-project-add-folder").performClick()
+                onNodeWithTag("local-project-editor-save").performClick()
+                onNodeWithTag("local-project-trust-confirm").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-error").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("local-project-source-remove-0").performClick()
+                onNodeWithTag("local-project-sources-empty").assertIsDisplayed()
+                nextPicked = listOf(fixture.root.toString())
+                onNodeWithTag("local-project-add-folder").performClick()
+                onNodeWithTag("local-project-editor-save").assertIsEnabled().performClick()
+                onNodeWithTag("local-project-trust-confirm").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-dialog").fetchSemanticsNodes().isEmpty() }
+
+                val created = fixture.snapshot().projects.single()
+                assertEquals("Recoverable Project", created.name)
+                assertEquals(fixture.root.toRealPath().toString(), created.primaryRoot.path)
+
+                // Edit project: rename, add second source folder, promote second to primary, verify trust lists only new folder.
+                onNodeWithTag("local-project-menu-${created.id.value}").performClick()
+                onNodeWithTag("local-project-menu-edit-${created.id.value}").performClick()
+                onNodeWithTag("local-project-editor-dialog").assertIsDisplayed()
+                onNodeWithTag("local-project-name-input").assertTextEquals("Recoverable Project")
+                    .performTextReplacement("Renamed Multi-Source Project")
+                nextPicked = listOf(secondRoot.toString())
+                onNodeWithTag("local-project-add-folder").performClick()
+                onNodeWithTag("local-project-source-row-0").assertTextContains("existing-root")
+                onNodeWithTag("local-project-source-row-1").assertTextContains("second-source-root")
+                onNodeWithTag("local-project-source-primary", useUnmergedTree = true).assertIsDisplayed()
+                onNodeWithTag("local-project-source-set-primary-1").performClick()
+                onNodeWithTag("local-project-source-row-0").assertTextContains("second-source-root")
+                onNodeWithTag("local-project-source-row-1").assertTextContains("existing-root")
+
+                onNodeWithTag("local-project-editor-save").performClick()
+                onNodeWithTag("local-project-trust-dialog").assertIsDisplayed()
+                onNodeWithTag("local-project-trust-paths").assertTextContains(secondRoot.toString(), substring = true)
+                onNodeWithTag("local-project-trust-cancel").performClick()
+                onNodeWithTag("local-project-trust-dialog").assertDoesNotExist()
+                onNodeWithTag("local-project-name-input").assertTextEquals("Renamed Multi-Source Project")
+
+                onNodeWithTag("local-project-editor-save").performClick()
+                onNodeWithTag("local-project-trust-confirm").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-dialog").fetchSemanticsNodes().isEmpty() }
+
+                val edited = fixture.snapshot().projects.single()
+                assertEquals("Renamed Multi-Source Project", edited.name)
+                assertEquals(
+                    listOf(LocalProjectRoot(secondRoot.toRealPath().toString()), LocalProjectRoot(fixture.root.toRealPath().toString())),
+                    edited.roots,
+                )
+
+                // Reopen edit verifies persisted rename & dual-source primary order; test pin & remove confirmation too.
+                onNodeWithTag("local-project-menu-${edited.id.value}").performClick()
+                onNodeWithTag("local-project-menu-edit-${edited.id.value}").performClick()
+                onNodeWithTag("local-project-name-input").assertTextEquals("Renamed Multi-Source Project")
+                onNodeWithTag("local-project-source-row-0").assertTextContains("second-source-root")
+                onNodeWithTag("local-project-source-row-1").assertTextContains("existing-root")
+                onNodeWithTag("local-project-editor-remove").performClick()
+                onNodeWithTag("local-project-remove-dialog").assertIsDisplayed()
+                onNodeWithTag("local-project-remove-cancel").performClick()
+                onNodeWithTag("local-project-remove-dialog").assertDoesNotExist()
+                onNodeWithTag("local-project-editor-close").performClick()
+
+                // Pin & unpin persist, then remove from row menu removes project without deleting files on disk.
+                onNodeWithTag("local-project-pin-${edited.id.value}").performClick()
+                waitUntil(timeoutMillis = 10_000) { fixture.snapshot().projects.single().pinned }
+                onNodeWithTag("local-project-menu-${edited.id.value}").performClick()
+                onNodeWithTag("local-project-menu-remove-${edited.id.value}").performClick()
+                onNodeWithTag("local-project-remove-confirm").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
+                assertTrue(fixture.snapshot().projects.isEmpty())
+                assertTrue(Files.exists(fixture.root) && Files.exists(secondRoot))
+
+                // Clicking 添加远程主机 in the device menu dismisses the editor and opens Settings > Connections.
+                onNodeWithTag("local-project-create").performClick()
+                onNodeWithTag("local-project-device-selector").performClick()
+                onNodeWithTag("local-project-device-add-remote").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("settings-panel-connections").fetchSemanticsNodes().isNotEmpty() }
+                onNodeWithTag("local-project-editor-dialog").assertDoesNotExist()
+            }
+        } finally { fixture.close() }
+    }
+
+    @Test
+    fun searchQueryUpdatesListWithoutChangingPageIdentityOrLosingFocusSortAndExpansion() {
+        val fixture = ProjectInteractionFixture()
+        val dirZ = Files.createDirectory(fixture.directory.resolve("zebra-source-dir"))
+        val dirA = Files.createDirectory(fixture.directory.resolve("alpha-source-dir"))
+        var nextPicked = listOf(dirZ.toString())
+        try {
+            runSkikoComposeUiTest(size = Size(1440f, 900f)) {
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                        HarnessApp(
+                            fixture.connection,
+                            connectionTransport = ConnectionTransport.Local,
+                            localProjectRepository = fixture.repository,
+                            localProjectDirectoryPicker = { nextPicked },
+                            modelSettingsRepository = fixture.models,
+                            themeMode = HarnessThemeMode.Dark,
+                        )
+                    }
+                }
+                waitUntil(timeoutMillis = 10_000) {
+                    onAllNodes(hasTestTag("local-project-picker-open") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+                }
+                onNodeWithTag("local-project-picker-open").performClick()
+                onNodeWithTag("local-project-manage").performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-projects-empty").fetchSemanticsNodes().isNotEmpty() }
+
+                nextPicked = listOf(dirZ.toString())
+                onNodeWithTag("local-project-create").performClick()
+                pickAndCreateProject("Zebra Project")
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-dialog").fetchSemanticsNodes().isEmpty() }
+
+                nextPicked = listOf(dirA.toString())
+                onNodeWithTag("local-project-create").performClick()
+                pickAndCreateProject("Alpha Project")
+                waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-dialog").fetchSemanticsNodes().isEmpty() }
+
+                val projects = fixture.snapshot().projects
+                val zebra = projects.first { it.name == "Zebra Project" }
+                val alpha = projects.first { it.name == "Alpha Project" }
+                fun rowTop(id: LocalProjectId) = onNodeWithTag("local-project-row-${id.value}").fetchSemanticsNode().boundsInRoot.top
+
+                onNodeWithTag("local-projects-sort-name").performClick()
+                assertTrue(rowTop(alpha.id) < rowTop(zebra.id))
+                onNodeWithTag("local-project-row-${alpha.id.value}").performClick()
+                onNodeWithTag("local-project-chats-${alpha.id.value}").assertIsDisplayed()
+
+                onNodeWithTag("local-project-search").performClick().assertIsFocused().performTextInput("Alpha")
+                onNodeWithTag("local-project-search").assertIsFocused()
+                onNodeWithTag("local-project-row-${alpha.id.value}").assertIsDisplayed()
+                onNodeWithTag("local-project-chats-${alpha.id.value}").assertIsDisplayed()
+                onNodeWithTag("local-project-row-${zebra.id.value}").assertDoesNotExist()
+
+                onNodeWithTag("local-project-search").performTextReplacement("zebra-source-dir")
+                onNodeWithTag("local-project-search").assertIsFocused()
+                onNodeWithTag("local-project-row-${zebra.id.value}").assertIsDisplayed()
+                onNodeWithTag("local-project-row-${alpha.id.value}").assertDoesNotExist()
+
+                onNodeWithTag("local-project-search").performTextReplacement("no-match")
+                onNodeWithTag("local-project-search").assertIsFocused()
+                onNodeWithTag("local-projects-column-header").assertIsDisplayed()
+                onNodeWithTag("local-projects-no-results").assertIsDisplayed()
+                onNodeWithTag("local-project-row-${alpha.id.value}").assertDoesNotExist()
+                onNodeWithTag("local-project-row-${zebra.id.value}").assertDoesNotExist()
+
+                onNodeWithTag("local-project-search:clear").performClick()
+                onNodeWithTag("local-project-row-${alpha.id.value}").assertIsDisplayed()
+                onNodeWithTag("local-project-row-${zebra.id.value}").assertIsDisplayed()
+                assertTrue(rowTop(alpha.id) < rowTop(zebra.id), "Search must keep sort order without remounting Projects page")
+                onNodeWithTag("local-project-chats-${alpha.id.value}").assertIsDisplayed()
+
+                // Pinning Zebra floats it above Alpha even under ascending name sort.
+                onNodeWithTag("local-project-pin-${zebra.id.value}").performClick()
+                waitUntil(timeoutMillis = 10_000) { fixture.snapshot().project(zebra.id)?.pinned == true }
+                assertTrue(rowTop(zebra.id) < rowTop(alpha.id), "Pinned project must float above unpinned projects")
+            }
+        } finally { fixture.close() }
+    }
 }
 
-private fun SemanticsNodeInteractionsProvider.fillProjectRegistration(name: String, directory: String) {
+private fun SemanticsNodeInteractionsProvider.pickAndCreateProject(name: String) {
     onNodeWithTag("local-project-name-input").performTextReplacement(name)
-    onNodeWithTag("local-project-directory-input").performTextReplacement(directory)
+    onNodeWithTag("local-project-add-folder").performClick()
+    onNodeWithTag("local-project-editor-save").performClick()
+    if (onAllNodesWithTag("local-project-trust-confirm").fetchSemanticsNodes().isNotEmpty()) {
+        onNodeWithTag("local-project-trust-confirm").performClick()
+    }
 }
 
 private fun SemanticsNodeInteractionsProvider.chooseProjectInteractionModel() {
     onNodeWithTag("live-composer-model").assertIsEnabled().performClick()
-    onNodeWithTag("live-composer-model-select").performClick()
+    onAllNodesWithTag("live-composer-model-select").fetchSemanticsNodes().singleOrNull()?.let {
+        onNodeWithTag("live-composer-model-select").performClick()
+    }
     onNodeWithTag("menu:conversation-model:${PROJECT_PROVIDER.length}:$PROJECT_PROVIDER:${PROJECT_MODEL.length}:$PROJECT_MODEL")
-        .performClick()
-    onNodeWithTag("live-composer-model-select").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }
+        .performClick().assertIsSelected()
+    onNodeWithTag("live-composer-model-popup", useUnmergedTree = true)
+        .performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }
 }
 
 private const val PROJECT_PROVIDER = "projects-test-provider"

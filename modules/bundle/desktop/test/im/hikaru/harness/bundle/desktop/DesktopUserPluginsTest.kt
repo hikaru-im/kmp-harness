@@ -370,7 +370,7 @@ class DesktopUserPluginsTest {
     }
 
     @Test
-    fun schemaOneInventoryMigratesInlineAppsAsEmptyAndWritesSchemaThreeOnNextMutation() = runTest {
+    fun schemaOneInventoryMigratesInlineAppsAsEmptyAndWritesSchemaFourOnNextMutation() = runTest {
         withTemp { root ->
             val source = source(root.resolve("source"), manifest = """
                 {"name":"sample","apps":["fixture-app"]}
@@ -380,7 +380,9 @@ class DesktopUserPluginsTest {
             val registered = service.registerLocal(source.toString(), service.read().revision)
             val encoded = Json.parseToJsonElement(Files.readString(document)) as JsonObject
             val plugin = (encoded["plugins"] as JsonArray).single() as JsonObject
-            val schemaOnePlugin = JsonObject(plugin.filterKeys { it != "applications" && it != "capabilities" })
+            val schemaOnePlugin = JsonObject(
+                plugin.filterKeys { it !in setOf("applications", "capabilities", "keywords", "interface") },
+            )
             val schemaOne = JsonObject(mapOf(
                 "schema" to JsonPrimitive(1),
                 "plugins" to JsonArray(listOf(schemaOnePlugin)),
@@ -390,10 +392,12 @@ class DesktopUserPluginsTest {
             val migrated = service.read()
             assertEquals(listOf("fixture-app"), registered.plugins.single().applications)
             assertEquals(emptyList(), migrated.plugins.single().applications)
+            assertEquals(emptyList(), migrated.plugins.single().keywords)
+            assertNull(migrated.plugins.single().ui)
             val rewritten = service.setEnabled(migrated.plugins.single().id, true, migrated.revision)
             assertTrue(rewritten.plugins.single().enabled)
             val current = Json.parseToJsonElement(Files.readString(document)) as JsonObject
-            assertEquals(JsonPrimitive(3), current["schema"])
+            assertEquals(JsonPrimitive(4), current["schema"])
             assertEquals(JsonArray(emptyList()), ((current["plugins"] as JsonArray).single() as JsonObject)["applications"])
             assertEquals(
                 JsonObject(mapOf(
@@ -403,6 +407,59 @@ class DesktopUserPluginsTest {
                 )),
                 ((current["plugins"] as JsonArray).single() as JsonObject)["capabilities"],
             )
+        }
+    }
+
+    @Test
+    fun codexPluginManifestInterfaceAndKeywordsParseAndPersistSafely() = runTest {
+        withTemp { root ->
+            val source = source(
+                root.resolve("product-design"),
+                manifest = """
+                    {
+                      "name": "product-design",
+                      "version": "1.2.0",
+                      "description": "Fallback description",
+                      "keywords": ["design", "prototype"],
+                      "interface": {
+                        "displayName": "Product Design",
+                        "shortDescription": "Explore and prototype ideas",
+                        "longDescription": "Turn early ideas into prototypes teams can review.",
+                        "developerName": "OpenAI",
+                        "category": "Creativity",
+                        "capabilities": ["Interactive", "Write"],
+                        "defaultPrompt": ["Help me get started", "Design a landing page"],
+                        "brandColor": "#A855F7",
+                        "brandColorDark": "#C084FC",
+                        "logo": "./assets/logo.png",
+                        "websiteURL": "https://example.com/product-design",
+                        "privacyPolicyURL": "https://example.com/privacy",
+                        "termsOfServiceURL": "https://example.com/terms",
+                        "screenshots": ["./assets/shot1.png"]
+                      }
+                    }
+                """.trimIndent(),
+            )
+            val document = root.resolve("home/plugins.json")
+            val service = DesktopUserPlugins(document)
+            val snapshot = service.registerLocal(source.toString(), service.read().revision)
+            val plugin = snapshot.plugins.single()
+            assertEquals(emptyList(), plugin.unsupportedAssets)
+            assertEquals(listOf("design", "prototype"), plugin.keywords)
+            val ui = assertNotNull(plugin.ui)
+            assertEquals("Product Design", ui.displayName)
+            assertEquals("Explore and prototype ideas", ui.shortDescription)
+            assertEquals("Turn early ideas into prototypes teams can review.", ui.longDescription)
+            assertEquals("OpenAI", ui.developerName)
+            assertEquals("Creativity", ui.category)
+            assertEquals(listOf("Interactive", "Write"), ui.capabilities)
+            assertEquals(listOf("Help me get started", "Design a landing page"), ui.defaultPrompts)
+            assertEquals("#A855F7", ui.brandColorHex)
+            assertEquals("#C084FC", ui.brandColorDarkHex)
+            assertEquals("assets/logo.png", ui.logoPath)
+            assertEquals("https://example.com/product-design", ui.websiteUrl)
+            assertEquals(listOf("assets/shot1.png"), ui.screenshotPaths)
+            assertEquals(snapshot, DesktopUserPlugins(document).read())
         }
     }
 

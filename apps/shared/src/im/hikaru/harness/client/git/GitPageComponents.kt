@@ -6,9 +6,13 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -18,9 +22,11 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
@@ -52,7 +58,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import im.hikaru.harness.client.page.SettingsFormCard
 import im.hikaru.harness.ui.foundation.*
@@ -88,7 +96,11 @@ internal fun GitPageValue(value: String, tag: String, muted: Boolean = false) {
         Box(Modifier.fillMaxWidth()) {
             HarnessText(value, Modifier.testTag(tag).horizontalScroll(rememberScrollState()),
                 color = if (muted) HarnessTokens.Colors.TextMuted else HarnessTokens.Colors.Text,
-                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                ))
         }
     }
 }
@@ -122,9 +134,22 @@ internal fun GitSessionDirectoryPicker(
                 "stateCanRead=${state.pageCanRead}, liveBinding=${current.binding}, liveCwd=${current.selectedCwd}, " +
                 "liveCanRead=${current.pageCanRead}, selectionAlive=${selection[0]}"))
     }
+    val compactLabel = remember(state.selectedCwd) {
+        state.selectedCwd?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "选择目录"
+    }
     key(selection) {
-        GitPageSelect(state.selectedCwd, options, { it ?: "选择目录" }, enabled, "git-session-cwd",
-            triggerLabel = if (compact) "切换目录" else null) { cwd ->
+        GitPageSelect(
+            value = state.selectedCwd,
+            options = options,
+            label = { it ?: "选择目录" },
+            enabled = enabled,
+            testTag = "git-session-cwd",
+            triggerLabel = if (compact) compactLabel else null,
+            leadingIcon = if (compact) HarnessIconName.Folder else null,
+            align = if (compact) HarnessPopoverAlign.End else HarnessPopoverAlign.Start,
+            compactMenu = compact,
+            directoryEntries = compact,
+        ) { cwd ->
             val live = controller.state.value
             if (selection[0] && latestSelection === selection && latestReady && cwd in latestOptions &&
                 live.binding == state.binding && live.selectedCwd == state.selectedCwd && live.pageCanRead) {
@@ -138,7 +163,12 @@ internal fun GitSessionDirectoryPicker(
 @Composable
 internal fun <T> GitPageSelect(
     value: T, options: List<T>, label: (T) -> String, enabled: Boolean, testTag: String,
-    triggerLabel: String? = null, onSelect: (T) -> Unit,
+    triggerLabel: String? = null,
+    leadingIcon: HarnessIconName? = null,
+    align: HarnessPopoverAlign = HarnessPopoverAlign.Start,
+    compactMenu: Boolean = false,
+    directoryEntries: Boolean = false,
+    onSelect: (T) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val observer = LocalGitSelectEventObserver.current
@@ -184,16 +214,58 @@ internal fun <T> GitPageSelect(
             }
         } finally { latestRecord("pointer-probe-stop", "") }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().then(observation)) {
-        val menuWidth = if (triggerLabel != null) 480.dp else maxWidth.coerceAtMost(560.dp)
+    BoxWithConstraints(
+        Modifier.then(if (compactMenu) Modifier else Modifier.fillMaxWidth()).then(observation),
+    ) {
+        val menuWidth = if (compactMenu) 360.dp else maxWidth.coerceAtMost(560.dp)
+        val menuEntries = remember(snapshot, value, enabled, directoryEntries) {
+            if (!directoryEntries) {
+                snapshot.mapIndexed { index, option ->
+                    HarnessMenuEntry.Item(index.toString(), label(option), enabled = enabled, selected = option == value)
+                }
+            } else {
+                // Codex directory/project picker rule: real directories first with Folder icon + basename
+                // (+ muted full path), followed by a hairline separator and the explicit clear-selection row.
+                val indexed = snapshot.mapIndexed { index, option -> index to option }
+                val directories = indexed.filter { it.second != null }.map { (index, option) ->
+                    val rawPath = label(option)
+                    val basename = rawPath.trimEnd('/').substringAfterLast('/').takeIf { it.isNotBlank() } ?: rawPath
+                    HarnessMenuEntry.Item(
+                        key = index.toString(),
+                        text = basename,
+                        secondaryText = rawPath,
+                        icon = HarnessIconName.Folder,
+                        enabled = enabled,
+                        selected = option == value,
+                    )
+                }
+                val clearItem = indexed.firstOrNull { it.second == null }?.let { (index, option) ->
+                    HarnessMenuEntry.Item(
+                        key = index.toString(),
+                        text = "不指定目录",
+                        icon = HarnessIconName.Close,
+                        enabled = enabled,
+                        selected = option == value,
+                    )
+                }
+                buildList<HarnessMenuEntry> {
+                    addAll(directories)
+                    if (clearItem != null) {
+                        if (directories.isNotEmpty()) add(HarnessMenuEntry.Separator)
+                        add(clearItem)
+                    }
+                }
+            }
+        }
         // A retained semantics action belongs to its option lifetime, even when index keys and labels match.
         key(optionsLifetime) {
             HarnessMenu(
                 expanded = expanded && enabled, enabled = enabled,
-                entries = snapshot.mapIndexed { index, option ->
-                    HarnessMenuEntry.Item(index.toString(), label(option), enabled = enabled, selected = option == value)
-                },
+                entries = menuEntries,
                 selectionScope = optionsLifetime,
+                align = align,
+                sideOffset = 5.dp,
+                itemHeight = 29.dp,
                 onExpandedChange = {
                     record("dismiss-before")
                     if (!it || active[0] && latestEnabled) expanded = it
@@ -206,7 +278,7 @@ internal fun <T> GitPageSelect(
                         latestSelect(snapshot[index])
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (compactMenu) Modifier else Modifier.fillMaxWidth(),
                 popupModifier = Modifier.testTag("$testTag-menu"), popupWidth = menuWidth,
                 popupMaxHeight = 320.dp, wrapLabels = true,
                 onContentMountChange = if (observer == null) null else { mounted ->
@@ -214,20 +286,64 @@ internal fun <T> GitPageSelect(
                 },
                 onContentApplied = if (observer == null) null else { -> record("menu-content-applied") },
                 anchor = { toggle ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                        .border(1.dp, HarnessTokens.Colors.Border, RoundedCornerShape(8.dp))
-                        .background(HarnessTokens.Colors.SurfaceElevated, RoundedCornerShape(8.dp))
-                        .testTag(testTag).semantics { stateDescription = label(value) }
-                        .clickable(enabled = enabled, role = Role.Button) {
-                            if (active[0] && latestEnabled) { record("click-before"); toggle(); record("click-after") }
+                    val colors = HarnessTokens.Colors
+                    val isDark = colors.Canvas.luminance() < 0.5f
+                    val interaction = remember { MutableInteractionSource() }
+                    val hovered by interaction.collectIsHoveredAsState()
+                    val triggerShape = RoundedCornerShape(10.dp)
+                    val triggerBg = when {
+                        !enabled -> Color.Transparent
+                        expanded || hovered -> colors.Text.copy(alpha = if (isDark) 0.08f else 0.055f)
+                        else -> colors.SurfaceElevated
+                    }
+                    val borderColor = if (enabled) colors.Border else colors.BorderSubtle
+                    Row(
+                        Modifier
+                            .then(if (compactMenu) Modifier.widthIn(min = 108.dp, max = 220.dp) else Modifier.fillMaxWidth())
+                            .height(28.dp)
+                            .harnessPointer(enabled)
+                            .clip(triggerShape)
+                            .background(triggerBg)
+                            .border(1.dp, borderColor, triggerShape)
+                            .hoverable(interaction, enabled = enabled)
+                            .testTag(testTag)
+                            .semantics { stateDescription = label(value) }
+                            .clickable(
+                                enabled = enabled,
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                            ) {
+                                if (active[0] && latestEnabled) { record("click-before"); toggle(); record("click-after") }
+                            }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        leadingIcon?.let { icon ->
+                            HarnessIcon(
+                                icon,
+                                size = 14.dp,
+                                tint = if (enabled) colors.TextMuted else colors.TextDisabled,
+                            )
                         }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HarnessText(triggerLabel ?: label(value), Modifier.weight(1f), maxLines = 2,
-                        color = if (enabled) HarnessTokens.Colors.Text else HarnessTokens.Colors.TextDisabled,
-                            style = MaterialTheme.typography.bodyMedium)
-                        HarnessIcon(HarnessIconName.ChevronDown, size = 14.dp,
-                            tint = if (enabled) HarnessTokens.Colors.TextMuted else HarnessTokens.Colors.TextDisabled)
+                        HarnessText(
+                            triggerLabel ?: label(value),
+                            if (compactMenu) Modifier.weight(1f, fill = false) else Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (enabled) colors.Text else colors.TextDisabled,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                        )
+                        HarnessIcon(
+                            HarnessIconName.ChevronDown,
+                            size = 14.dp,
+                            tint = if (enabled) colors.TextMuted else colors.TextDisabled,
+                        )
                     }
                 },
             )

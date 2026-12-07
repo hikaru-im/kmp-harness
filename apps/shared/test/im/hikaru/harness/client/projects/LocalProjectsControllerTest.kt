@@ -294,6 +294,48 @@ class LocalProjectsControllerTest {
         }
     }
 
+    @Test fun updatePinAndRemoveMutationsAdvanceStateAndClearSelection() = runTest {
+        val owner = binding()
+        var currentSnapshot = snapshot(owner, "a", "b")
+        val repository = FixtureRepository().apply {
+            read = { LocalProjectsResult.Ready(currentSnapshot) }
+            updateAction = { _, req ->
+                currentSnapshot = currentSnapshot.copy(
+                    revision = currentSnapshot.revision + 1,
+                    projects = currentSnapshot.projects.map {
+                        if (it.id == req.id) it.copy(name = req.name, roots = req.directories.map(::LocalProjectRoot)) else it
+                    },
+                )
+                LocalProjectWriteResult.Committed(currentSnapshot, req.id)
+            }
+            pinAction = { _, id, pinned ->
+                currentSnapshot = currentSnapshot.copy(
+                    revision = currentSnapshot.revision + 1,
+                    projects = currentSnapshot.projects.map { if (it.id == id) it.copy(pinned = pinned) else it },
+                )
+                LocalProjectWriteResult.Committed(currentSnapshot, id)
+            }
+            removeAction = { _, id ->
+                currentSnapshot = currentSnapshot.copy(
+                    revision = currentSnapshot.revision + 1,
+                    projects = currentSnapshot.projects.filterNot { it.id == id },
+                )
+                LocalProjectWriteResult.Committed(currentSnapshot, id)
+            }
+        }
+        val controller = LocalProjectsController(backgroundScope, repository)
+        controller.bind(owner); runCurrent()
+        controller.select(LocalProjectId("a"))
+        controller.update(UpdateLocalProject(LocalProjectId("a"), "Renamed A", listOf("/a2", "/a"))); runCurrent()
+        assertEquals("Renamed A", controller.state.value.selectedProject?.name)
+        assertEquals(listOf(LocalProjectRoot("/a2"), LocalProjectRoot("/a")), controller.state.value.selectedProject?.roots)
+        controller.setPinned(LocalProjectId("a"), true); runCurrent()
+        assertTrue(controller.state.value.selectedProject?.pinned == true)
+        controller.remove(LocalProjectId("a")); runCurrent()
+        assertNull(controller.state.value.selectedProjectId)
+        assertEquals(listOf(LocalProjectId("b")), controller.state.value.projects.map { it.id })
+    }
+
     private fun binding() = LocalProjectBinding(EqualConnection(), LocalProjectScope(HostId("local"), 1), ConnectionTransport.Local)
     private fun snapshot(binding: LocalProjectBinding, vararg names: String = arrayOf("a")) = LocalProjectSnapshot(binding.owner,
         projects = names.map { LocalProject(LocalProjectId(it), it, binding.owner, listOf(LocalProjectRoot("/" + it))) })
@@ -302,11 +344,17 @@ class LocalProjectsControllerTest {
         var read: suspend (LocalProjectBinding) -> LocalProjectsResult = { LocalProjectsResult.Ready(snapshot(it)) }
         var createAction: suspend (LocalProjectBinding, CreateLocalProject) -> LocalProjectWriteResult = { _, _ -> error("unused") }
         var replace: suspend (LocalProjectBinding, LocalProjectId) -> LocalProjectWriteResult = { _, _ -> error("unused") }
+        var updateAction: suspend (LocalProjectBinding, UpdateLocalProject) -> LocalProjectWriteResult = { _, _ -> error("unused") }
+        var pinAction: suspend (LocalProjectBinding, LocalProjectId, Boolean) -> LocalProjectWriteResult = { _, _, _ -> error("unused") }
+        var removeAction: suspend (LocalProjectBinding, LocalProjectId) -> LocalProjectWriteResult = { _, _ -> error("unused") }
         var root: suspend (LocalProjectBinding, LocalProjectId, LocalProjectRoot) -> LocalProjectRootResult = { b, id, r -> LocalProjectRootResult.Ready(ValidatedLocalProjectTarget(b, id, r)) }
         var attach: suspend (ValidatedLocalProjectTarget, SessionSummary) -> LocalProjectWriteResult = { _, _ -> error("unused") }
         override suspend fun list(binding: LocalProjectBinding, isCurrent: () -> Boolean) = read(binding)
         override suspend fun create(binding: LocalProjectBinding, request: CreateLocalProject, isCurrent: () -> Boolean) = createAction(binding, request)
         override suspend fun bindDirectory(binding: LocalProjectBinding, id: LocalProjectId, directory: String, isCurrent: () -> Boolean) = replace(binding, id)
+        override suspend fun update(binding: LocalProjectBinding, request: UpdateLocalProject, isCurrent: () -> Boolean) = updateAction(binding, request)
+        override suspend fun setPinned(binding: LocalProjectBinding, id: LocalProjectId, pinned: Boolean, isCurrent: () -> Boolean) = pinAction(binding, id, pinned)
+        override suspend fun remove(binding: LocalProjectBinding, id: LocalProjectId, isCurrent: () -> Boolean) = removeAction(binding, id)
         override suspend fun validateRoot(binding: LocalProjectBinding, id: LocalProjectId, root: LocalProjectRoot, isCurrent: () -> Boolean) = this.root(binding, id, root)
         override suspend fun attachSession(target: ValidatedLocalProjectTarget, session: SessionSummary, isCurrent: () -> Boolean) = attach(target, session)
     }

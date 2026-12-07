@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 
 internal data class HarnessActionColors(val background: Color, val foreground: Color, val border: Color)
 
@@ -92,13 +93,15 @@ internal fun HarnessActionSurface(
     tag: String,
     highlighted: Boolean = false,
     radius: Dp = HarnessTokens.Corners.Medium,
+    showFocusBorder: Boolean = true,
+    showSelectedBackground: Boolean = true,
     content: @Composable BoxScope.(Color) -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
-    val colors = harnessActionColors(HarnessTokens.Colors, state.copy(selected = state.selected || highlighted), variant,
+    val colors = harnessActionColors(HarnessTokens.Colors, state.copy(selected = (state.selected && showSelectedBackground) || highlighted), variant,
         state.interactive && (pressed || hovered), pressed = state.interactive && pressed)
     val shape = RoundedCornerShape(radius)
     Box(
@@ -106,7 +109,7 @@ internal fun HarnessActionSurface(
             .harnessPointer(state.interactive)
             .clip(shape)
             .background(colors.background)
-            .border(BorderStroke(1.dp, if (focused && state.interactive) HarnessTokens.Colors.BorderFocused else colors.border), shape)
+            .border(BorderStroke(1.dp, if (showFocusBorder && focused && state.interactive) HarnessTokens.Colors.BorderFocused else colors.border), shape)
             .hoverable(source, enabled = state.interactive)
             .clickable(interactionSource = source, indication = null, enabled = state.interactive, role = Role.Button) {
                 if (state.interactive) onClick()
@@ -183,10 +186,10 @@ public fun HarnessSelectTrigger(
     val pressed by source.collectIsPressedAsState()
     val hovered by source.collectIsHoveredAsState()
     val focused by source.collectIsFocusedAsState()
-    val shape = RoundedCornerShape(HarnessTokens.Corners.Control)
+    val shape = RoundedCornerShape(10.dp)
     val colors = HarnessTokens.Colors
     val background = when {
-        !active -> colors.SurfaceSecondary
+        !active -> Color.Transparent
         pressed -> colors.PressedBackground
         hovered -> colors.HoverBackground
         else -> colors.SurfaceElevated
@@ -194,11 +197,11 @@ public fun HarnessSelectTrigger(
     val foreground = if (active) colors.Text else colors.TextDisabled
     Box(
         modifier = modifier
-            .height(HarnessTokens.Control.CompactHeight)
+            .height(28.dp)
             .harnessPointer(active)
             .clip(shape)
             .background(background)
-            .border(BorderStroke(1.dp, if (focused && active) colors.BorderFocused else colors.BorderSubtle), shape)
+            .border(BorderStroke(1.dp, if (focused && active) colors.BorderFocused else colors.Border), shape)
             .hoverable(source, enabled = active)
             .clickable(interactionSource = source, indication = null, enabled = active, role = Role.Button) {
                 if (active) onClick()
@@ -215,17 +218,21 @@ public fun HarnessSelectTrigger(
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = HarnessTokens.Control.SelectPaddingX),
-            horizontalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Two),
+            modifier = Modifier.padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             leading?.invoke()
-            HarnessText(text, color = foreground, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            HarnessText(
+                text,
+                color = foreground,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = HarnessTokens.Text.Sm, lineHeight = 18.sp),
+                maxLines = 1,
+            )
             HarnessIcon(
                 HarnessIconName.ChevronDown,
                 tint = if (active) colors.TextMuted else colors.TextDisabled,
-                size = HarnessTokens.Control.SelectChevron,
-                glyphScale = HarnessTokens.Control.SelectChevronScale,
+                size = 14.dp,
             )
         }
     }
@@ -283,14 +290,17 @@ public fun HarnessSwitch(
     val active = state.canInteract(enabled)
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
+    val colors = HarnessTokens.Colors
+    // Codex uses vibrant system blue (#0285FF) for dark-mode switches unless the user customized accent.
+    val checkedTrackColor = if (colors.Accent == Color(0xFF8AB4F8)) Color(0xFF0285FF) else colors.Accent
     Box(
         modifier = modifier
             .harnessPointer(active)
             .size(HarnessToggleGeometry.SwitchWidth, HarnessToggleGeometry.SwitchHeight)
             .alpha(if (active) 1f else 0.5f)
             .clip(CircleShape)
-            .background(if (checked) HarnessTokens.Colors.Accent else HarnessTokens.Colors.BorderStrong)
-            .border(1.dp, if (focused) HarnessTokens.Colors.BorderFocused else Color.Transparent, CircleShape)
+            .background(if (checked) checkedTrackColor else colors.BorderStrong)
+            .border(1.dp, if (focused) colors.BorderFocused else Color.Transparent, CircleShape)
             .triStateToggleable(
                 state = if (checked) ToggleableState.On else ToggleableState.Off,
                 enabled = active, role = Role.Switch, interactionSource = source, indication = null,

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import im.hikaru.contracts.harness.identity.HostId
 import im.hikaru.harness.client.app.HarnessApp
 import im.hikaru.harness.client.connection.ConnectionTransport
+import im.hikaru.harness.client.connection.SessionSummary
 import im.hikaru.harness.client.conversation.*
 import im.hikaru.harness.client.page.*
 import im.hikaru.harness.client.projects.*
@@ -28,7 +29,6 @@ import im.hikaru.harness.ui.foundation.HarnessThemeMode
 import java.io.File
 import kotlin.test.*
 
-/** Full routing test needs the parent-reviewed HarnessApp wiring patch before execution. */
 @OptIn(ExperimentalTestApi::class)
 class ProjectsRecentInteractionTest {
     @Test fun pointerRegisterDetailStartPickerCwdMembershipRecentAndThread() =
@@ -88,9 +88,15 @@ class ProjectsRecentInteractionTest {
                 setContent {
                     CompositionLocalProvider(LocalDensity provides Density(1f)) {
                         Box(Modifier.fillMaxSize().testTag(viewportTag)) {
-                            HarnessApp(f.connection, connectionTransport = ConnectionTransport.Local,
-                                localProjectRepository = f.repository, modelSettingsRepository = f.models, themeMode = theme,
-                                shortcutsRepository = remember { loadedMacShortcuts() })
+                            HarnessApp(
+                                f.connection,
+                                connectionTransport = ConnectionTransport.Local,
+                                localProjectRepository = f.repository,
+                                localProjectDirectoryPicker = { listOf(f.root.toString()) },
+                                modelSettingsRepository = f.models,
+                                themeMode = theme,
+                                shortcutsRepository = remember { loadedMacShortcuts() },
+                            )
                         }
                     }
                 }
@@ -103,19 +109,18 @@ class ProjectsRecentInteractionTest {
                 pointer("local-project-manage")
                 waitUntil(timeoutMillis = 10_000) { projectsRecentHasTag("local-projects-empty") }
                 pointer("local-project-create")
-                onNodeWithTag("local-project-name-input").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("local-project-name-input").assertIsDisplayed().assertIsEnabled().assertIsFocused()
                     .performTextReplacement("Pointer route project")
-                onNodeWithTag("local-project-directory-input").assertIsDisplayed().assertIsEnabled()
-                    .performTextReplacement(f.root.toString())
+                pointer("local-project-add-folder")
                 pointer("local-project-editor-save")
+                pointer("local-project-trust-confirm")
                 waitUntil(timeoutMillis = 10_000) { onAllNodesWithTag("local-project-editor-save").fetchSemanticsNodes().isEmpty() }
                 val project = f.snapshot().projects.single()
                 pointer("local-project-row-${project.id.value}")
-                waitUntil(timeoutMillis = 10_000) { projectsRecentHasTag("local-project-detail") }
-                onNodeWithTag("local-project-memberships-empty").assertExists()
-                onNodeWithTag("local-project-root").assertTextEquals(f.root.toRealPath().toString())
-                capture("project-detail", "project=${project.id.value}; memberships=${f.snapshot().memberships.size}; creates=${f.creates.size}; prompts=${f.prompts.size}")
-                pointer("local-project-start")
+                onNodeWithTag("local-project-chats-${project.id.value}").assertIsDisplayed()
+                onNodeWithText("暂无聊天").assertIsDisplayed()
+                pointer("local-project-menu-${project.id.value}")
+                pointer("local-project-menu-new-chat-${project.id.value}")
                 waitUntil(timeoutMillis = 10_000) { projectsRecentHasTag("local-project-picker-open") }
                 dismissNavigatorIfOpen()
                 pointer("local-project-picker-open")
@@ -125,10 +130,13 @@ class ProjectsRecentInteractionTest {
                 pointer("local-project-picker-item-${project.id.value}")
                 onNodeWithTag("local-project-picker-open").assertTextEquals(project.name)
                 pointer("live-composer-model")
-                pointer("live-composer-model-select")
+                if (projectsRecentHasTag("live-composer-model-select")) {
+                    pointer("live-composer-model-select")
+                }
                 pointer(modelItemTag)
-                onNodeWithTag(modelItemTag).assertDoesNotExist()
-                onNodeWithTag("live-composer-model-select").performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }
+                onNodeWithTag(modelItemTag).assertIsSelected()
+                onNodeWithTag("live-composer-model-popup", useUnmergedTree = true)
+                    .performKeyInput { pressKey(androidx.compose.ui.input.key.Key.Escape) }
                 capture("home-selected", "project=${project.id.value}; provider=$PROJECTS_RECENT_PROVIDER; model=$PROJECTS_RECENT_MODEL; creates=${f.creates.size}; prompts=${f.prompts.size}")
                 onNodeWithTag("live-composer-editor").assertIsDisplayed().assertIsEnabled()
                     .performTextReplacement("Run in the registered directory")
@@ -163,14 +171,22 @@ class ProjectsRecentInteractionTest {
             setContent { HarnessTheme(HarnessThemeMode.Light) {
                 LocalProjectsPage(ProjectsRecentDisplayData.projects(null, phase), query, { query = it }, {}, {}, {})
             } }
-            if (phase in listOf(LocalProjectsPhase.Ready, LocalProjectsPhase.Empty)) {
-                onNodeWithTag("local-project-status-${phase.name.lowercase()}").assertDoesNotExist()
-                onNodeWithTag("local-project-search").assertIsEnabled().performTextReplacement("no-match")
-                onNodeWithTag(if (phase == LocalProjectsPhase.Empty) "local-projects-empty" else "local-projects-no-results").assertExists()
-            } else {
-                onNodeWithTag("local-project-status-${phase.name.lowercase()}").assertExists()
-                onNodeWithTag("local-project-search").assertIsNotEnabled()
-                onNodeWithTag("local-project-row-project-0").assertDoesNotExist()
+            when (phase) {
+                LocalProjectsPhase.Ready -> {
+                    onNodeWithTag("local-project-search").assertIsEnabled().performTextReplacement("no-match")
+                    onNodeWithTag("local-projects-column-header").assertExists()
+                    onNodeWithTag("local-projects-no-results").assertExists()
+                }
+                LocalProjectsPhase.Empty -> {
+                    onNodeWithTag("local-projects-empty").assertExists()
+                    onNodeWithTag("local-project-search").assertDoesNotExist()
+                    onNodeWithTag("local-projects-column-header").assertDoesNotExist()
+                }
+                else -> {
+                    onNodeWithTag("local-project-status-${phase.name.lowercase()}").assertExists()
+                    onNodeWithTag("local-project-search").assertDoesNotExist()
+                    onNodeWithTag("local-project-row-project-0").assertDoesNotExist()
+                }
             }
         }
     }
@@ -178,36 +194,23 @@ class ProjectsRecentInteractionTest {
 
     @Test fun headerBandKeepsActionsBesideTheTitleUntilTheNarrowStackThreshold() {
         val state = ProjectsRecentDisplayData.projects(null)
-        var wideActionsLeft = 0f
         for (width in listOf(1440, 600)) runSkikoComposeUiTest(size = Size(width.toFloat(), 800f)) {
             setContent { CompositionLocalProvider(LocalDensity provides Density(1f)) {
-                HarnessTheme(HarnessThemeMode.Light) {
-                    Box(Modifier.fillMaxSize().padding(start = 336.dp)) {
-                        LocalProjectsPage(state, "", {}, {}, {}, {})
-                    }
-                }
+                HarnessTheme(HarnessThemeMode.Light) { LocalProjectsPage(state, "", {}, {}, {}, {}) }
             } }
-            waitForIdle()
             val header = onNodeWithTag("local-project-header").fetchSemanticsNode().boundsInRoot
+            val title = onNodeWithText("项目").fetchSemanticsNode().boundsInRoot
+            val search = onNodeWithTag("local-project-search").fetchSemanticsNode().boundsInRoot
             val create = onNodeWithTag("local-project-create").fetchSemanticsNode().boundsInRoot
-            val refresh = onNodeWithTag("local-project-refresh").fetchSemanticsNode().boundsInRoot
-            assertEquals(create.height, refresh.height, 1f)
-            // Both actions share one row in every width class: the page never interleaves them.
-            assertEquals(create.top, refresh.top, 1f)
-            assertTrue(create.left >= header.left - 1f && refresh.right <= header.right + 1f,
-                "Actions stay inside the header band: header=$header create=$create refresh=$refresh")
+            onNodeWithTag("local-project-refresh").assertDoesNotExist()
+            assertEquals(32f, create.height, 1f)
+            assertTrue(search.top >= create.top && search.bottom <= create.bottom)
+            assertTrue(search.left >= header.left && create.right <= header.right)
             if (width == 1440) {
-                // Wide band: the actions sit beside the title on the same row.
-                wideActionsLeft = create.left
-                val title = onNodeWithText("本机项目").fetchSemanticsNode().boundsInRoot
-                assertTrue(create.left >= title.right,
-                    "Wide band keeps the actions beside the title: title=$title create=$create")
+                assertTrue(search.left >= title.right)
                 assertTrue(create.top <= title.bottom && create.bottom >= title.top)
             } else {
-                // Narrow band: the actions share the title's left edge on their own stacked row.
-                assertEquals(header.left, create.left, 1f)
-                assertTrue(create.left < wideActionsLeft,
-                    "Narrow band drops the actions to their own left-aligned row: header=$header create=$create")
+                assertTrue(search.top >= title.bottom)
             }
         }
     }
@@ -224,28 +227,21 @@ class ProjectsRecentInteractionTest {
             waitForIdle()
             val first = onNodeWithTag("local-project-row-project-0").fetchSemanticsNode().boundsInRoot
             val second = onNodeWithTag("local-project-row-project-1").fetchSemanticsNode().boundsInRoot
-            // The fixture's longest name and a path far wider than the row must both ellipsize into the
-            // single-line band instead of growing the row. The longest title still rounds one line of
-            // glyphs 4dp taller than the short titles, so the band is bounded rather than equal.
-            assertTrue(first.height < 48f && second.height < 48f,
-                "Long value rows keep the single-line band: first=$first second=$second")
-            assertTrue(kotlin.math.abs(first.height - second.height) <= 4f,
-                "The longest title adds no second line: first=$first second=$second")
+            assertEquals(70f, first.height, 1f)
+            assertEquals(first.height, second.height, 1f)
         }
     }
 
     @Test fun projectsLongNameRootSearchAndPointerWheelReachLastOfTwentyFour() {
         runSkikoComposeUiTest(size = Size(600f, 800f)) {
             var query by mutableStateOf("")
-            val opened = mutableListOf<LocalProjectId>()
             val state = ProjectsRecentDisplayData.projects(null)
             setContent { HarnessTheme(HarnessThemeMode.Light) {
-                LocalProjectsPage(state, query, { query = it }, {}, {}, { opened += it })
+                LocalProjectsPage(state, query, { query = it }, {}, {}, {})
             } }
             onNodeWithTag("local-project-row-project-0").assertTextContains(ProjectsRecentDisplayData.longName)
             projectsRecentWheelTo("local-projects-page", "local-project-row-project-23")
-            onNodeWithTag("local-project-row-project-23").projectsRecentPointerClick()
-            assertEquals(listOf(LocalProjectId("project-23")), opened)
+            onNodeWithTag("local-project-row-project-23").assertIsDisplayed()
             projectsRecentWheelTo("local-projects-page", "local-project-search", delta = -600f)
             onNodeWithTag("local-project-search").performTextReplacement("超长项目名称")
             onNodeWithTag("local-project-row-project-0").assertExists()
@@ -327,13 +323,13 @@ class ProjectsRecentInteractionTest {
                 onNodeWithTag("local-project-picker-item-project-23").assertDoesNotExist()
                 onNodeWithText(ProjectsRecentDisplayData.longName).assertDoesNotExist()
                 onNodeWithText(retainedState.selectedProject!!.roots.single().path).assertDoesNotExist()
-                runOnIdle { staleClick() }
+                runOnIdle { invokeRetainedProjectsSemanticsAction(staleClick) }
                 assertEquals(1, selected.size)
                 assertEquals(retainedState, state)
                 runOnIdle { currentBinding = currentBinding!!.copy(scope = LocalProjectScope(HostId("another-project-host"), 2)) }
                 onNodeWithTag("local-project-picker-open").assertTextEquals("默认工作目录").assertIsNotEnabled()
                 onNodeWithTag("local-project-picker-root").assertDoesNotExist()
-                runOnIdle { staleClick() }
+                runOnIdle { invokeRetainedProjectsSemanticsAction(staleClick) }
                 assertEquals(1, selected.size)
                 assertEquals(retainedState, state)
             }
@@ -360,12 +356,12 @@ class ProjectsRecentInteractionTest {
                     onNodeWithTag("local-project-picker-root").assertDoesNotExist()
                     onNodeWithTag("local-project-picker-item-project-0").assertDoesNotExist()
                     onNodeWithTag("local-project-picker-menu").assertDoesNotExist()
-                    runOnIdle { staleClick() }
+                    runOnIdle { invokeRetainedProjectsSemanticsAction(staleClick) }
                     assertTrue(selected.isEmpty())
                 }
                 runOnIdle { state = ready.copy(snapshot = ready.snapshot!!.copy(projects = ready.snapshot!!.projects.drop(1))) }
                 onNodeWithTag("local-project-picker-open").assertIsEnabled()
-                runOnIdle { staleClick() }
+                runOnIdle { invokeRetainedProjectsSemanticsAction(staleClick) }
                 assertTrue(selected.isEmpty(), "A removed project cannot be selected by an old callback")
             }
         } finally { f.close() }
@@ -399,7 +395,11 @@ class ProjectsRecentInteractionTest {
                     onNodeWithTag("local-project-start").assertDoesNotExist()
                     onNodeWithTag("local-project-bind").assertDoesNotExist()
                     onNodeWithTag(sessionTag).assertDoesNotExist()
-                    runOnIdle { staleStart(); staleBind(); staleOpen() }
+                    runOnIdle {
+                        invokeRetainedProjectsSemanticsAction(staleStart)
+                        invokeRetainedProjectsSemanticsAction(staleBind)
+                        invokeRetainedProjectsSemanticsAction(staleOpen)
+                    }
                     assertEquals(0, starts)
                     assertEquals(0, binds)
                     assertEquals(0, opens)
@@ -422,15 +422,24 @@ class ProjectsRecentInteractionTest {
                     LaunchedEffect(c) { c.bind(LocalProjectBinding(f.connection, LocalProjectScope(f.host, 1), ConnectionTransport.Local)) }
                     val state by c.state.collectAsState()
                     HarnessTheme(HarnessThemeMode.Light) {
-                        if (open) LocalProjectEditorDialog(state, null, { open = false }, { c.create(it) }, { id, path -> c.bindDirectory(id, path) }, { c.retryCreate() })
+                        if (open) LocalProjectEditorDialog(
+                            state = state,
+                            project = null,
+                            onDismiss = { open = false },
+                            onCreate = { c.create(it) },
+                            onUpdate = { c.update(it) },
+                            onRetryCreate = { c.retryCreate() },
+                            onPickDirectories = { listOf(f.root.toString()) },
+                        )
                     }
                 }
                 waitUntil(timeoutMillis = 10_000) { controller?.state?.value?.phase == LocalProjectsPhase.Empty }
                 onNodeWithTag("local-project-name-input").performTextReplacement("Unknown result")
-                onNodeWithTag("local-project-directory-input").performTextReplacement(f.root.toString())
+                onNodeWithTag("local-project-add-folder").projectsRecentPointerClick()
                 val staleSave = onNodeWithTag("local-project-editor-save").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
                 val staleClose = onNodeWithTag("local-project-editor-close").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
                 onNodeWithTag("local-project-editor-save").projectsRecentPointerClick()
+                onNodeWithTag("local-project-trust-confirm").projectsRecentPointerClick()
                 waitUntil(timeoutMillis = 10_000) { repository.entered.isCompleted }
                 onNodeWithTag("local-project-editor-save").assertIsNotEnabled().projectsRecentPointerClick()
                 val pending = assertNotNull(controller!!.state.value.pendingCreate)
@@ -449,7 +458,10 @@ class ProjectsRecentInteractionTest {
                 assertEquals(pending.requestId, f.snapshot().createReceipts.single().request.requestId)
                 runOnIdle { controller!!.bind(LocalProjectBinding(f.connection, LocalProjectScope(f.host, 2), ConnectionTransport.Local)) }
                 waitUntil(timeoutMillis = 10_000) { controller!!.state.value.phase == LocalProjectsPhase.Ready }
-                runOnIdle { staleSave(); staleClose() }
+                runOnIdle {
+                    invokeRetainedProjectsSemanticsAction(staleSave)
+                    invokeRetainedProjectsSemanticsAction(staleClose)
+                }
                 assertEquals(2, repository.requests.size)
                 assertTrue(open, "Old editor dismissal must not close the new binding's dialog")
             }
@@ -491,6 +503,211 @@ class ProjectsRecentInteractionTest {
                 assertEquals(0, opens)
             }
         } finally { f.close() }
+    }
+
+    @Test fun projectsListSortsByNameAndNoResultsOffersClearSearch() {
+        val f = ProjectsRecentFixture()
+        try {
+            runSkikoComposeUiTest(size = Size(1440f, 900f)) {
+                val base = ProjectsRecentDisplayData.projects(ProjectsRecentDisplayData.binding(f.connection), memberships = true)
+                val zebra = base.projects[0].copy(id = LocalProjectId("z-proj"), name = "Zebra Project")
+                val alpha = base.projects[1].copy(id = LocalProjectId("a-proj"), name = "Alpha Project")
+                val state = base.copy(snapshot = base.snapshot!!.copy(projects = listOf(zebra, alpha)))
+                var query by mutableStateOf("")
+                setContent { HarnessTheme(HarnessThemeMode.Light) {
+                    LocalProjectsPage(state, query, { query = it }, {}, {}, {})
+                } }
+                fun rowTop(id: String) = onNodeWithTag("local-project-row-$id").fetchSemanticsNode().boundsInRoot.top
+                assertTrue(rowTop("z-proj") < rowTop("a-proj"), "Default order preserves snapshot order")
+                onNodeWithTag("local-projects-sort-name").projectsRecentPointerClick()
+                assertTrue(rowTop("a-proj") < rowTop("z-proj"), "First click sorts ascending by name")
+                onNodeWithTag("local-projects-sort-name").projectsRecentPointerClick()
+                assertTrue(rowTop("z-proj") < rowTop("a-proj"), "Second click sorts descending by name")
+                onNodeWithTag("local-project-search").performTextReplacement("definitely-missing-project")
+                onNodeWithTag("local-projects-no-results").assertExists()
+                onNodeWithTag("local-project-search:clear").projectsRecentPointerClick()
+                assertEquals("", query)
+                onNodeWithTag("local-project-row-a-proj").assertExists()
+            }
+        } finally { f.close() }
+    }
+
+    @Test fun projectRowExpandsCurrentChatsAndDoubleClickStartsProject() {
+        val fixture = ProjectsRecentFixture()
+        try {
+            runSkikoComposeUiTest(size = Size(1440f, 900f)) {
+                val binding = ProjectsRecentDisplayData.binding(fixture.connection)
+                var state by mutableStateOf(ProjectsRecentDisplayData.projects(binding, memberships = true))
+                val project = state.projects.first()
+                val session = ProjectsRecentDisplayData.sessions.first()
+                val opened = mutableListOf<SessionSummary>()
+                val started = mutableListOf<LocalProjectId>()
+                setContent { HarnessTheme(HarnessThemeMode.Dark) {
+                    LocalProjectsPage(state, "", {}, {}, {}, {},
+                        liveSessions = listOf(session), onStart = { started += it }, onOpenSession = { opened += it })
+                } }
+                val row = onNodeWithTag("local-project-row-${project.id.value}")
+                val chats = onNodeWithTag("local-project-chats-${project.id.value}")
+                chats.assertDoesNotExist()
+                row.projectsRecentPointerClick()
+                chats.assertIsDisplayed()
+                onNodeWithTag("local-project-list-session-${session.id.value}").projectsRecentPointerClick()
+                val unloaded = ProjectsRecentDisplayData.sessions[1]
+                onNodeWithTag("local-project-list-session-${unloaded.id.value}").assertHasNoClickAction()
+                assertEquals(listOf(session), opened)
+                onNodeWithTag("local-project-expand-${project.id.value}").projectsRecentPointerClick()
+                chats.assertDoesNotExist()
+                row.performMouseInput { doubleClick() }
+                assertEquals(listOf(project.id), started)
+                chats.assertDoesNotExist()
+                row.projectsRecentPointerClick()
+                chats.assertIsDisplayed()
+                runOnIdle { state = state.copy(binding = binding.copy(scope = binding.scope.copy(generation = binding.scope.generation + 1))) }
+                chats.assertDoesNotExist()
+            }
+        } finally { fixture.close() }
+    }
+
+    @Test fun projectDetailBackActionAndStatusRetryOnFailurePhase() {
+        val f = ProjectsRecentFixture()
+        try {
+            runSkikoComposeUiTest(size = Size(1440f, 900f)) {
+                val binding = ProjectsRecentDisplayData.binding(f.connection)
+                var state by mutableStateOf(ProjectsRecentDisplayData.projects(binding, memberships = true))
+                val project = state.projects.first()
+                var backClicks = 0
+                var refreshClicks = 0
+                setContent { HarnessTheme(HarnessThemeMode.Light) {
+                    LocalProjectDetailPage(
+                        state = state,
+                        id = project.id,
+                        liveSessions = ProjectsRecentDisplayData.sessions,
+                        onBindDirectory = {},
+                        onStart = {},
+                        onOpenSession = {},
+                        onRefresh = { refreshClicks++ },
+                        onBack = { backClicks++ },
+                    )
+                } }
+                onNodeWithTag("local-project-back").projectsRecentPointerClick()
+                assertEquals(1, backClicks)
+                onNodeWithTag("local-project-detail-refresh").projectsRecentPointerClick()
+                assertEquals(1, refreshClicks)
+                runOnIdle { state = ProjectsRecentDisplayData.projects(binding, LocalProjectsPhase.Error, memberships = true) }
+                onNodeWithTag("local-project-status-error").assertExists()
+                onNodeWithTag("local-project-status-retry").projectsRecentPointerClick()
+                assertEquals(2, refreshClicks)
+            }
+        } finally { f.close() }
+    }
+
+    @Test fun editorResetsDraftWhenBindingOrTargetProjectChangesAndPreservesOnDefinitiveFailure() {
+        val f = ProjectsRecentFixture()
+        try {
+            runSkikoComposeUiTest(size = Size(800f, 700f)) {
+                val binding1 = ProjectsRecentDisplayData.binding(f.connection, generation = 1)
+                val binding2 = ProjectsRecentDisplayData.binding(f.connection, generation = 2)
+                var state by mutableStateOf(ProjectsRecentDisplayData.projects(binding1))
+                var target by mutableStateOf<LocalProject?>(null)
+                var nextPicked = listOf("/missing/dir")
+                setContent {
+                    HarnessTheme(HarnessThemeMode.Dark) {
+                        LocalProjectEditorDialog(
+                            state = state,
+                            project = target,
+                            onDismiss = {},
+                            onCreate = { req ->
+                                state = state.copy(pendingCreate = req, mutation = LocalProjectMutation.Create)
+                            },
+                            onUpdate = { },
+                            onRetryCreate = {},
+                            onPickDirectories = { nextPicked },
+                        )
+                    }
+                }
+                onNodeWithTag("local-project-name-input").assertIsFocused().performTextReplacement("Draft Name")
+                onNodeWithTag("local-project-add-folder").projectsRecentPointerClick()
+                onNodeWithTag("local-project-editor-save").projectsRecentPointerClick()
+                onNodeWithTag("local-project-trust-confirm").projectsRecentPointerClick()
+                runOnIdle {
+                    state = state.copy(
+                        mutation = null,
+                        pendingCreate = null,
+                        mutationFailure = LocalProjectFailure.Rejected("目录不存在；请重新选择已有目录。"),
+                    )
+                }
+                onNodeWithTag("local-project-name-input").assertTextEquals("Draft Name")
+                onNodeWithTag("local-project-source-row-0").assertTextContains("dir")
+                onNodeWithTag("local-project-editor-error").assertTextContains("目录不存在", substring = true)
+
+                val projectA = state.projects[0]
+                val projectB = state.projects[1]
+                runOnIdle { target = projectA; state = state.copy(mutationFailure = null) }
+                onNodeWithTag("local-project-name-input").assertTextEquals(projectA.name)
+                nextPicked = listOf("/unsaved/edit")
+                onNodeWithTag("local-project-add-folder").projectsRecentPointerClick()
+                onNodeWithTag("local-project-source-row-1").assertTextContains("edit")
+                runOnIdle { target = projectB }
+                onNodeWithTag("local-project-name-input").assertTextEquals(projectB.name)
+                onNodeWithTag("local-project-source-row-1").assertDoesNotExist()
+
+                runOnIdle { target = null }
+                onNodeWithTag("local-project-name-input").assertTextEquals("")
+                    .performTextReplacement("Another Draft")
+                runOnIdle { state = ProjectsRecentDisplayData.projects(binding2) }
+                onNodeWithTag("local-project-name-input").assertTextEquals("")
+                onNodeWithTag("local-project-sources-empty").assertIsDisplayed()
+            }
+        } finally { f.close() }
+    }
+
+    @Test fun loadingSkeletonAndErrorStatusFollowCodexLayoutUnderColumnHeader() {
+        val f = ProjectsRecentFixture()
+        try {
+            runSkikoComposeUiTest(size = Size(1440f, 800f)) {
+                val binding = ProjectsRecentDisplayData.binding(f.connection)
+                var state by mutableStateOf(ProjectsRecentDisplayData.projects(binding, LocalProjectsPhase.Loading))
+                var retries = 0
+                setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                        HarnessTheme(HarnessThemeMode.Light) {
+                            LocalProjectsPage(
+                                state = state,
+                                query = "",
+                                onQueryChange = {},
+                                onCreate = {},
+                                onRefresh = { retries++ },
+                                onOpen = {},
+                            )
+                        }
+                    }
+                }
+                val columnHeader = onNodeWithTag("local-projects-column-header").fetchSemanticsNode().boundsInRoot
+                val skeleton = onNodeWithTag("local-project-status-loading").fetchSemanticsNode().boundsInRoot
+                assertTrue(skeleton.top >= columnHeader.bottom - 1f)
+                assertTrue(skeleton.height >= 280f && skeleton.height <= 290f, "Expected 4x70dp skeleton rows, got ${skeleton.height}")
+                onNodeWithTag("local-project-status-retry").assertDoesNotExist()
+
+                runOnIdle { state = ProjectsRecentDisplayData.projects(binding, LocalProjectsPhase.Error) }
+                val errorTitle = onNodeWithTag("local-project-status-error").fetchSemanticsNode().boundsInRoot
+                val retryButton = onNodeWithTag("local-project-status-retry").fetchSemanticsNode().boundsInRoot
+                onNodeWithTag("local-project-status-error").assertTextEquals("无法加载项目")
+                assertTrue(errorTitle.top >= columnHeader.bottom)
+                assertTrue(retryButton.top >= errorTitle.bottom)
+                assertTrue(kotlin.math.abs(errorTitle.center.x - columnHeader.center.x) <= 2f)
+                assertTrue(kotlin.math.abs(retryButton.center.x - columnHeader.center.x) <= 2f)
+                onNodeWithTag("local-project-status-retry").projectsRecentPointerClick()
+                assertEquals(1, retries)
+            }
+        } finally { f.close() }
+    }
+}
+
+private fun invokeRetainedProjectsSemanticsAction(action: () -> Boolean) {
+    try {
+        action()
+    } catch (error: IllegalStateException) {
+        if (error.message?.contains("Modifier node is not currently attached") != true) throw error
     }
 }
 

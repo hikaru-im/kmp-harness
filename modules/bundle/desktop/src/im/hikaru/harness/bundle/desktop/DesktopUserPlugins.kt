@@ -47,6 +47,23 @@ public data class DesktopPluginCapabilities(
     val hooks: List<String> = emptyList(),
     val scripts: List<String> = emptyList(),
 )
+public data class DesktopPluginInterface(
+    val displayName: String? = null,
+    val shortDescription: String? = null,
+    val longDescription: String? = null,
+    val developerName: String? = null,
+    val category: String? = null,
+    val capabilities: List<String> = emptyList(),
+    val defaultPrompts: List<String> = emptyList(),
+    val brandColorHex: String? = null,
+    val brandColorDarkHex: String? = null,
+    val logoPath: String? = null,
+    val composerIconPath: String? = null,
+    val websiteUrl: String? = null,
+    val privacyPolicyUrl: String? = null,
+    val termsOfServiceUrl: String? = null,
+    val screenshotPaths: List<String> = emptyList(),
+)
 public data class DesktopUserPlugin(
     val id: String,
     val name: String,
@@ -64,6 +81,8 @@ public data class DesktopUserPlugin(
      */
     val applications: List<String> = emptyList(),
     val capabilities: DesktopPluginCapabilities = DesktopPluginCapabilities(),
+    val ui: DesktopPluginInterface? = null,
+    val keywords: List<String> = emptyList(),
 )
 public data class DesktopUserPluginSnapshot(val revision: String, val plugins: List<DesktopUserPlugin>)
 public class DesktopUserPluginsConflict : Exception("Plugin inventory changed; refresh and try again.")
@@ -257,6 +276,9 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
         val name = requiredString(manifest, "name", MAX_NAME)
         val description = optionalString(manifest, "description", MAX_DESCRIPTION)
         val version = optionalString(manifest, "version", MAX_NAME)
+        val topCategory = optionalString(manifest, "category", MAX_NAME)
+        val keywords = parseStringList(manifest["keywords"], MAX_KEYWORDS, MAX_NAME)
+        val parsedInterface = parsePluginInterface(manifest["interface"], topCategory)
         val roots = when (val declared = manifest["skills"]) {
             null -> listOf("skills")
             is JsonPrimitive -> listOf(string(declared, MAX_PATH))
@@ -389,6 +411,8 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
             registrationId(source.toString(), name), name, description, version, source.toString(), false,
             sorted.map { parseSkill(it.raw, it.path) }, unsupported.sorted(), sortedApplications,
             DesktopPluginCapabilities(sortedMcpServers, hooks, scripts),
+            ui = parsedInterface,
+            keywords = keywords,
         )
         // Reject a registration that could never fit the enabled instruction budget.
         render(listOf(plugin.copy(enabled = true)))
@@ -461,6 +485,9 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
                 if (names.size > MAX_CAPABILITIES || names.distinct().size != names.size) invalid()
                 names.forEach { checkText(it, MAX_NAME) }
             }
+            if (plugin.keywords.size > MAX_KEYWORDS || plugin.keywords.distinct().size != plugin.keywords.size) invalid()
+            plugin.keywords.forEach { checkText(it, MAX_NAME) }
+            plugin.ui?.let(::validateInterface)
             val copiedBytes = record.texts.sumOf { it.raw.toByteArray(Charsets.UTF_8).size.toLong() }
             if (copiedBytes > MAX_IMPORT) invalid()
             render(listOf(plugin.copy(enabled = true)))
@@ -472,7 +499,7 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
     }
 
     private fun encode(records: List<Record>): String = JsonObject(mapOf(
-        "schema" to JsonPrimitive(3),
+        "schema" to JsonPrimitive(4),
         "plugins" to JsonArray(records.map { record ->
             val plugin = record.plugin
             JsonObject(mapOf(
@@ -490,6 +517,8 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
                     "hooks" to JsonArray(plugin.capabilities.hooks.map(::JsonPrimitive)),
                     "scripts" to JsonArray(plugin.capabilities.scripts.map(::JsonPrimitive)),
                 )),
+                "keywords" to JsonArray(plugin.keywords.map(::JsonPrimitive)),
+                "interface" to encodeInterface(plugin.ui),
             ))
         }),
     )).toString()
@@ -497,9 +526,9 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
     private fun decode(text: String): List<Record> {
         val root = parseObject(text)
         exactKeys(root, setOf("schema", "plugins"))
-        // Schemas 1/2 have no capability inventory; loading them migrates those lists to empty.
+        // Schemas 1/2/3 lack newer optional metadata fields; loading them migrates cleanly to defaults.
         val schema = (root["schema"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull() ?: invalid()
-        if (schema !in 1..3) invalid()
+        if (schema !in 1..4) invalid()
         val plugins = root["plugins"] as? JsonArray ?: invalid()
         if (plugins.size > MAX_PLUGINS) invalid()
         return plugins.map { item ->
@@ -507,6 +536,7 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
             val fields = setOf("id", "name", "description", "version", "source", "enabled",
                 "manifestDigest", "contentDigest", "skills", "unsupportedAssets")
             val expectedFields = when {
+                schema >= 4 -> fields + "applications" + "capabilities" + "keywords" + "interface"
                 schema >= 3 -> fields + "applications" + "capabilities"
                 schema >= 2 -> fields + "applications"
                 else -> fields
@@ -538,11 +568,18 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
                 }
                 DesktopPluginCapabilities(readNames("mcpServers"), readNames("hooks"), readNames("scripts"))
             } else DesktopPluginCapabilities()
+            val keywords = if (schema >= 4) {
+                val array = value["keywords"] as? JsonArray ?: invalid()
+                if (array.size > MAX_KEYWORDS) invalid()
+                array.map { string(it, MAX_NAME) }
+            } else emptyList()
+            val ui = if (schema >= 4) decodeInterface(value["interface"]) else null
             Record(DesktopUserPlugin(
                 requiredString(value, "id", 64), requiredString(value, "name", MAX_NAME),
                 optionalString(value, "description", MAX_DESCRIPTION), optionalString(value, "version", MAX_NAME),
                 requiredString(value, "source", MAX_PATH), enabled.booleanOrNull ?: invalid(),
                 texts.map { parseSkill(it.raw, it.path) }, assets.map { string(it, MAX_NAME) }, applications, capabilities,
+                ui = ui, keywords = keywords,
             ), requiredString(value, "manifestDigest", 64), requiredString(value, "contentDigest", 64), texts)
         }
     }
@@ -567,6 +604,10 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
         const val MAX_SKILLS = 32
         const val MAX_APPS = 64
         const val MAX_CAPABILITIES = 64
+        const val MAX_KEYWORDS = 32
+        const val MAX_PROMPTS = 16
+        const val MAX_SCREENSHOTS = 16
+        const val MAX_COLOR = 32
         const val MAX_TOTAL_SKILLS = 256
         const val MAX_ENTRIES = 256
         val SHA = Regex("[0-9a-f]{64}")
@@ -583,7 +624,129 @@ public class DesktopUserPlugins(document: Path) : AgentInstructionsService {
         )
         val DESCRIPTORS = (ASSETS.keys + ASSET_PATHS.keys + "skill attachments (unsupported)").toSet()
         val MANIFEST_FIELDS = setOf("name", "description", "version", "skills", "author", "homepage",
-            "repository", "license", "keywords", "category", "apps", "mcp", "mcpServers", "hooks", "scripts") + ASSETS.values.flatten()
+            "repository", "license", "keywords", "category", "interface", "apps", "mcp", "mcpServers", "hooks", "scripts") + ASSETS.values.flatten()
+        val INTERFACE_SCHEMA_KEYS = setOf(
+            "displayName", "shortDescription", "longDescription", "developerName", "category",
+            "capabilities", "defaultPrompts", "brandColorHex", "brandColorDarkHex", "logoPath",
+            "composerIconPath", "websiteUrl", "privacyPolicyUrl", "termsOfServiceUrl", "screenshotPaths",
+        )
+
+        fun parseStringList(element: JsonElement?, maxCount: Int, maxLength: Int): List<String> {
+            if (element == null || element == JsonNull) return emptyList()
+            val array = element as? JsonArray ?: invalid()
+            if (array.size > maxCount) invalid()
+            val values = array.map { string(it, maxLength) }
+            if (values.distinct().size != values.size) invalid()
+            return values
+        }
+
+        fun optionalHttpUrl(obj: JsonObject, key: String): String? {
+            val value = optionalString(obj, key, MAX_PATH) ?: return null
+            if (!value.startsWith("https://") && !value.startsWith("http://")) invalid()
+            return value
+        }
+
+        fun optionalRelativeAsset(obj: JsonObject, key: String): String? =
+            optionalString(obj, key, MAX_PATH)?.let(::relativeDirectory)
+
+        fun parsePluginInterface(element: JsonElement?, fallbackCategory: String?): DesktopPluginInterface? {
+            if (element == null || element == JsonNull) {
+                return fallbackCategory?.let { DesktopPluginInterface(category = it) }
+            }
+            val obj = element as? JsonObject ?: invalid()
+            val defaultPrompts = when (val declared = obj["defaultPrompt"]) {
+                null, JsonNull -> emptyList()
+                is JsonPrimitive -> listOf(string(declared, MAX_DESCRIPTION))
+                is JsonArray -> parseStringList(declared, MAX_PROMPTS, MAX_DESCRIPTION)
+                else -> invalid()
+            }
+            val screenshots = parseStringList(obj["screenshots"], MAX_SCREENSHOTS, MAX_PATH).map(::relativeDirectory)
+            val parsed = DesktopPluginInterface(
+                displayName = optionalString(obj, "displayName", MAX_NAME),
+                shortDescription = optionalString(obj, "shortDescription", MAX_DESCRIPTION),
+                longDescription = optionalString(obj, "longDescription", MAX_DESCRIPTION),
+                developerName = optionalString(obj, "developerName", MAX_NAME),
+                category = optionalString(obj, "category", MAX_NAME) ?: fallbackCategory,
+                capabilities = parseStringList(obj["capabilities"], MAX_CAPABILITIES, MAX_NAME),
+                defaultPrompts = defaultPrompts,
+                brandColorHex = optionalString(obj, "brandColor", MAX_COLOR),
+                brandColorDarkHex = optionalString(obj, "brandColorDark", MAX_COLOR),
+                logoPath = optionalRelativeAsset(obj, "logo"),
+                composerIconPath = optionalRelativeAsset(obj, "composerIcon"),
+                websiteUrl = optionalHttpUrl(obj, "websiteURL"),
+                privacyPolicyUrl = optionalHttpUrl(obj, "privacyPolicyURL"),
+                termsOfServiceUrl = optionalHttpUrl(obj, "termsOfServiceURL"),
+                screenshotPaths = screenshots,
+            )
+            validateInterface(parsed)
+            return parsed
+        }
+
+        fun validateInterface(ui: DesktopPluginInterface) {
+            ui.displayName?.let { checkText(it, MAX_NAME) }
+            ui.shortDescription?.let { checkText(it, MAX_DESCRIPTION) }
+            ui.longDescription?.let { checkText(it, MAX_DESCRIPTION) }
+            ui.developerName?.let { checkText(it, MAX_NAME) }
+            ui.category?.let { checkText(it, MAX_NAME) }
+            if (ui.capabilities.size > MAX_CAPABILITIES || ui.capabilities.distinct().size != ui.capabilities.size) invalid()
+            ui.capabilities.forEach { checkText(it, MAX_NAME) }
+            if (ui.defaultPrompts.size > MAX_PROMPTS || ui.defaultPrompts.distinct().size != ui.defaultPrompts.size) invalid()
+            ui.defaultPrompts.forEach { checkText(it, MAX_DESCRIPTION) }
+            ui.brandColorHex?.let { checkText(it, MAX_COLOR) }
+            ui.brandColorDarkHex?.let { checkText(it, MAX_COLOR) }
+            ui.logoPath?.let { if (relativeDirectory(it) != it) invalid() }
+            ui.composerIconPath?.let { if (relativeDirectory(it) != it) invalid() }
+            listOfNotNull(ui.websiteUrl, ui.privacyPolicyUrl, ui.termsOfServiceUrl).forEach {
+                checkText(it, MAX_PATH)
+                if (!it.startsWith("https://") && !it.startsWith("http://")) invalid()
+            }
+            if (ui.screenshotPaths.size > MAX_SCREENSHOTS || ui.screenshotPaths.distinct().size != ui.screenshotPaths.size) invalid()
+            ui.screenshotPaths.forEach { if (relativeDirectory(it) != it) invalid() }
+        }
+
+        fun encodeInterface(ui: DesktopPluginInterface?): JsonElement {
+            if (ui == null) return JsonNull
+            return JsonObject(mapOf(
+                "displayName" to nullable(ui.displayName),
+                "shortDescription" to nullable(ui.shortDescription),
+                "longDescription" to nullable(ui.longDescription),
+                "developerName" to nullable(ui.developerName),
+                "category" to nullable(ui.category),
+                "capabilities" to JsonArray(ui.capabilities.map(::JsonPrimitive)),
+                "defaultPrompts" to JsonArray(ui.defaultPrompts.map(::JsonPrimitive)),
+                "brandColorHex" to nullable(ui.brandColorHex),
+                "brandColorDarkHex" to nullable(ui.brandColorDarkHex),
+                "logoPath" to nullable(ui.logoPath),
+                "composerIconPath" to nullable(ui.composerIconPath),
+                "websiteUrl" to nullable(ui.websiteUrl),
+                "privacyPolicyUrl" to nullable(ui.privacyPolicyUrl),
+                "termsOfServiceUrl" to nullable(ui.termsOfServiceUrl),
+                "screenshotPaths" to JsonArray(ui.screenshotPaths.map(::JsonPrimitive)),
+            ))
+        }
+
+        fun decodeInterface(element: JsonElement?): DesktopPluginInterface? {
+            if (element == null || element == JsonNull) return null
+            val obj = element as? JsonObject ?: invalid()
+            exactKeys(obj, INTERFACE_SCHEMA_KEYS)
+            return DesktopPluginInterface(
+                displayName = optionalString(obj, "displayName", MAX_NAME),
+                shortDescription = optionalString(obj, "shortDescription", MAX_DESCRIPTION),
+                longDescription = optionalString(obj, "longDescription", MAX_DESCRIPTION),
+                developerName = optionalString(obj, "developerName", MAX_NAME),
+                category = optionalString(obj, "category", MAX_NAME),
+                capabilities = parseStringList(obj["capabilities"], MAX_CAPABILITIES, MAX_NAME),
+                defaultPrompts = parseStringList(obj["defaultPrompts"], MAX_PROMPTS, MAX_DESCRIPTION),
+                brandColorHex = optionalString(obj, "brandColorHex", MAX_COLOR),
+                brandColorDarkHex = optionalString(obj, "brandColorDarkHex", MAX_COLOR),
+                logoPath = optionalRelativeAsset(obj, "logoPath"),
+                composerIconPath = optionalRelativeAsset(obj, "composerIconPath"),
+                websiteUrl = optionalHttpUrl(obj, "websiteUrl"),
+                privacyPolicyUrl = optionalHttpUrl(obj, "privacyPolicyUrl"),
+                termsOfServiceUrl = optionalHttpUrl(obj, "termsOfServiceUrl"),
+                screenshotPaths = parseStringList(obj["screenshotPaths"], MAX_SCREENSHOTS, MAX_PATH).map(::relativeDirectory),
+            )
+        }
 
         fun invalid(): Nothing = throw DesktopUserPluginsException()
         suspend fun <T> sanitized(block: suspend () -> T): T = try {

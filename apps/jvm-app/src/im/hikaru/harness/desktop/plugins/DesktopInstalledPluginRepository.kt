@@ -132,4 +132,24 @@ public class DesktopInstalledPluginRepository(
 private fun DesktopUserPlugin.toModel(): InstalledPlugin = InstalledPlugin(
     id = PluginId(id), name = name, description = description, version = version, source = source,
     enabled = if (enabled) PluginEnabledState.Enabled else PluginEnabledState.Disabled,
+    ui = ui?.let {
+        PluginInterface(
+            displayName = it.displayName,
+            shortDescription = it.shortDescription,
+            longDescription = it.longDescription,
+            developerName = it.developerName,
+            category = it.category,
+            capabilities = it.capabilities,
+            defaultPrompts = it.defaultPrompts,
+            brandColorHex = it.brandColorHex,
+            brandColorDarkHex = it.brandColorDarkHex,
+            logoPath = it.logoPath,
+            composerIconPath = it.composerIconPath,
+            websiteUrl = it.websiteUrl,
+            privacyPolicyUrl = it.privacyPolicyUrl,
+            termsOfServiceUrl = it.termsOfServiceUrl,
+            screenshotPaths = it.screenshotPaths,
+        )
+    },
+    keywords = keywords,
 )

@@ -3,8 +3,11 @@ package im.hikaru.harness.ui.foundation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Badge
@@ -47,11 +51,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -330,16 +336,58 @@ public fun HarnessDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (!visible) return
+    val colors = HarnessTokens.Colors
+    val shape = RoundedCornerShape(24.dp)
     Dialog(onDismissRequest = onDismissRequest) {
-        HarnessSurface(modifier = Modifier.widthIn(max = HarnessTokens.Control.ContentMaxWidth).padding(HarnessTokens.Spacing.Four)) {
+        Surface(
+            modifier = Modifier
+                .widthIn(min = 360.dp, max = 560.dp)
+                .fillMaxWidth(),
+            color = colors.SurfaceElevated,
+            contentColor = colors.Text,
+            shape = shape,
+            border = BorderStroke(1.dp, colors.Border),
+            shadowElevation = 24.dp,
+        ) {
             Column(
-                modifier = Modifier.padding(HarnessTokens.Spacing.Four),
-                verticalArrangement = Arrangement.spacedBy(HarnessTokens.Spacing.Three),
-                content = {
-                    HarnessText(title, color = HarnessTokens.Colors.Text)
-                    content()
-                },
-            )
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    HarnessText(
+                        text = title,
+                        color = colors.Text,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = HarnessTokens.Text.Md,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    val closeInteraction = remember { MutableInteractionSource() }
+                    val closeHovered by closeInteraction.collectIsHoveredAsState()
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(if (closeHovered) colors.HoverBackground else Color.Transparent)
+                            .hoverable(closeInteraction)
+                            .clickable(
+                                interactionSource = closeInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onDismissRequest,
+                            )
+                            .semantics { contentDescription = "关闭对话框" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        HarnessIcon(HarnessIconName.Close, tint = colors.ChromeIcon, size = 18.dp)
+                    }
+                }
+                content()
+            }
         }
     }
 }

@@ -13,7 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -135,21 +138,37 @@ public fun SettingsModelsPage(
         query = ""
     }
 
-    SettingsFormFrame("模型管理", "settings-models-title") {
+    SettingsFormFrame(
+        title = "模型管理",
+        testTag = "settings-models-title",
+        subtitle = snapshot.scopeLabel.ifBlank { "配置 Host 模型厂商、凭据与可用模型" },
+        headerAction = if (editing?.creating != true) ({
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CodexSettingsIconButton(
+                    icon = HarnessIconName.Refresh,
+                    contentDescription = "刷新",
+                    onClick = onRefresh,
+                    enabled = !state.loading && !state.saving,
+                    size = 32.dp,
+                    testTag = "models-refresh",
+                )
+                CodexSettingsPillButton(
+                    text = "添加厂商",
+                    onClick = { create(ProviderAddMode.Preset) },
+                    enabled = state.loaded && snapshot.available && state.canEdit && snapshot.canAddProvider,
+                    primary = true,
+                    testTag = "models-new-provider",
+                )
+            }
+        }) else null,
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            HarnessText(snapshot.scopeLabel, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall)
             if (state.loading) HarnessText("正在读取模型配置…", color = HarnessTokens.Colors.TextMuted)
             (state.loadError ?: state.saveError)?.let {
                 HarnessText(it, Modifier.semantics { testTag = "models-error" }, color = HarnessTokens.Colors.Danger)
             }
             if (state.loaded && !snapshot.available) {
                 HarnessText("无法加载模型配置", Modifier.semantics { testTag = "models-unavailable" }, color = HarnessTokens.Colors.TextMuted)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HarnessButton("添加厂商", { create(ProviderAddMode.Preset) },
-                        enabled = false, variant = HarnessButtonVariant.Secondary, testTag = "models-new-provider")
-                    HarnessButton("刷新", onRefresh, enabled = !state.loading && !state.saving,
-                        variant = HarnessButtonVariant.Ghost, testTag = "models-refresh")
-                }
             } else if (state.loaded && !state.loading) {
                 if (snapshot.providers.isEmpty() && editing?.creating != true) {
                     HarnessText("尚无厂商", Modifier.semantics { testTag = "models-empty" }, color = HarnessTokens.Colors.TextMuted)
@@ -194,6 +213,7 @@ public fun SettingsModelsPage(
                                     }
                                 }
                             }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(HarnessTokens.Colors.BorderSubtle))
                         }
                     }
                 }
@@ -220,14 +240,6 @@ public fun SettingsModelsPage(
                                 )
                             }
                         }
-                    }
-                } else {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HarnessButton("添加厂商", { create(ProviderAddMode.Preset) },
-                            enabled = state.canEdit && snapshot.canAddProvider,
-                            variant = HarnessButtonVariant.Secondary, testTag = "models-new-provider")
-                        HarnessButton("刷新", onRefresh, enabled = !state.loading && !state.saving,
-                            variant = HarnessButtonVariant.Ghost, testTag = "models-refresh")
                     }
                 }
             }
@@ -266,25 +278,47 @@ private fun ProviderRow(
     ) {
         Box(Modifier.size(7.dp).background(dotColor, CircleShape))
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            HarnessText(provider.displayName, style = MaterialTheme.typography.bodyLarge)
-            HarnessText(providerStatus(provider),
-                Modifier.semantics { testTag = "models-status-" + provider.id },
-                color = if (provider.applicationError != null) HarnessTokens.Colors.Danger else HarnessTokens.Colors.TextMuted,
-                style = MaterialTheme.typography.bodySmall)
-            HarnessText(summary, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            HarnessText(provider.displayName, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                HarnessText(
+                    providerStatus(provider),
+                    Modifier.semantics { testTag = "models-status-" + provider.id },
+                    color = if (provider.applicationError != null) HarnessTokens.Colors.Danger else HarnessTokens.Colors.TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                HarnessText(
+                    "· $summary",
+                    color = HarnessTokens.Colors.TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             provider.applicationError?.let {
                 HarnessText(it, color = HarnessTokens.Colors.Danger, style = MaterialTheme.typography.bodySmall)
             }
         }
         Spacer(Modifier.width(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            HarnessButton(if (expanded) "收起" else "编辑", onToggle, enabled = canEdit,
-                variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact,
-                testTag = "models-edit-" + provider.id)
-            if (provider.canRemove) HarnessButton("删除", onRemove, enabled = canEdit,
-                variant = HarnessButtonVariant.Ghost, size = HarnessControlSize.Compact,
-                testTag = "models-remove-" + provider.id)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CodexSettingsPillButton(
+                text = if (expanded) "收起" else "编辑",
+                onClick = onToggle,
+                enabled = canEdit,
+                height = 30.dp,
+                testTag = "models-edit-" + provider.id,
+            )
+            if (provider.canRemove) {
+                CodexSettingsPillButton(
+                    text = "删除",
+                    onClick = onRemove,
+                    enabled = canEdit,
+                    danger = true,
+                    height = 30.dp,
+                    testTag = "models-remove-" + provider.id,
+                )
+            }
         }
     }
 }
@@ -292,13 +326,21 @@ private fun ProviderRow(
 /** DSH's add card switches between adopting a provider preset and declaring a custom route. */
 @Composable
 private fun AddModeSwitch(mode: ProviderAddMode, enabled: Boolean, onMode: (ProviderAddMode) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HarnessButton("厂商预设", { if (mode != ProviderAddMode.Preset) onMode(ProviderAddMode.Preset) }, enabled = enabled,
-            variant = if (mode == ProviderAddMode.Preset) HarnessButtonVariant.Secondary else HarnessButtonVariant.Ghost,
-            size = HarnessControlSize.Compact, testTag = "models-add-mode-preset")
-        HarnessButton("自定义连接", { if (mode != ProviderAddMode.Custom) onMode(ProviderAddMode.Custom) }, enabled = enabled,
-            variant = if (mode == ProviderAddMode.Custom) HarnessButtonVariant.Secondary else HarnessButtonVariant.Ghost,
-            size = HarnessControlSize.Compact, testTag = "models-add-mode-custom")
+    Row(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CodexSettingsPillButton(
+            text = "厂商预设",
+            onClick = { if (mode != ProviderAddMode.Preset) onMode(ProviderAddMode.Preset) },
+            enabled = enabled,
+            primary = mode == ProviderAddMode.Preset,
+            testTag = "models-add-mode-preset",
+        )
+        CodexSettingsPillButton(
+            text = "自定义连接",
+            onClick = { if (mode != ProviderAddMode.Custom) onMode(ProviderAddMode.Custom) },
+            enabled = enabled,
+            primary = mode == ProviderAddMode.Custom,
+            testTag = "models-add-mode-custom",
+        )
     }
 }
 
@@ -547,22 +589,31 @@ private fun ProviderEditor(
                     testTag = "models-retry-" + provider.id)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HarnessButton(if (session.creating) "保存" else "应用", {
-                try {
-                    val next = draft.configuration()
-                    next.validate()
-                    baseline = state.saveRevision
-                    candidate = next
-                    error = null
-                    if (onConnect != null && apiKey.isNotBlank()) onConnect(next, apiKey, session.revision)
-                    else onSave(next, session.revision)
-                } catch (failure: Exception) { error = failure.message ?: "配置无效" }
-            }, enabled = enabled, testTag = "provider-editor-save")
-            HarnessButton("取消", onDismiss, enabled = !state.saving, variant = HarnessButtonVariant.Secondary,
-                testTag = "provider-editor-cancel")
-            HarnessButton("重新加载", onReload, enabled = enabled, variant = HarnessButtonVariant.Ghost,
-                testTag = "provider-editor-reload")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CodexSettingsPillButton("重新加载", onReload, enabled = enabled, height = 36.dp, testTag = "provider-editor-reload")
+            CodexSettingsPillButton("取消", onDismiss, enabled = !state.saving, height = 36.dp, testTag = "provider-editor-cancel")
+            CodexSettingsPillButton(
+                text = if (session.creating) "保存" else "应用",
+                onClick = {
+                    try {
+                        val next = draft.configuration()
+                        next.validate()
+                        baseline = state.saveRevision
+                        candidate = next
+                        error = null
+                        if (onConnect != null && apiKey.isNotBlank()) onConnect(next, apiKey, session.revision)
+                        else onSave(next, session.revision)
+                    } catch (failure: Exception) { error = failure.message ?: "配置无效" }
+                },
+                enabled = enabled,
+                primary = true,
+                height = 36.dp,
+                testTag = "provider-editor-save",
+            )
         }
     }
 }
@@ -582,15 +633,27 @@ private fun ProviderRemovalDialog(
         (state.saveError ?: state.loadError)?.let { HarnessText(it, color = HarnessTokens.Colors.Danger) }
         val stale = session.revision != state.snapshot.revision
         // Codex disables the destructive action when the revision is stale; no explanatory line.
-        if (state.refreshRequired) HarnessButton("刷新", onRefresh, enabled = !state.loading && !state.saving, variant = HarnessButtonVariant.Secondary, testTag = "provider-delete-refresh")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            HarnessButton("取消", onDismiss, enabled = !state.saving, variant = HarnessButtonVariant.Secondary)
-            HarnessButton(if (state.saving) "删除中…" else "删除配置", {
-                submitted = true
-                baseline = state.saveRevision
-                onRemove(session.provider.id, session.revision)
-            }, enabled = !state.saving && !stale && !state.refreshRequired, variant = HarnessButtonVariant.Destructive,
-                testTag = "provider-delete-confirm")
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.refreshRequired) {
+                CodexSettingsPillButton("刷新", onRefresh, enabled = !state.loading && !state.saving, height = 36.dp, testTag = "provider-delete-refresh")
+            }
+            CodexSettingsPillButton("取消", onDismiss, enabled = !state.saving, height = 36.dp)
+            CodexSettingsPillButton(
+                text = if (state.saving) "删除中…" else "删除配置",
+                onClick = {
+                    submitted = true
+                    baseline = state.saveRevision
+                    onRemove(session.provider.id, session.revision)
+                },
+                enabled = !state.saving && !stale && !state.refreshRequired,
+                danger = true,
+                height = 36.dp,
+                testTag = "provider-delete-confirm",
+            )
         }
     }
 }
@@ -600,16 +663,21 @@ private fun DraftField(
     label: String, value: String, onValueChange: (String) -> Unit, enabled: Boolean, tag: String,
     password: Boolean = false,
 ) {
+    val colors = HarnessTokens.Colors
+    val isDark = colors.Canvas.luminance() < 0.5f
+    val shape = RoundedCornerShape(8.dp)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        HarnessText(label, style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted)
+        HarnessText(label, style = MaterialTheme.typography.bodySmall, color = colors.TextMuted)
         BasicTextField(
             value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = HarnessTokens.Colors.Text),
-            cursorBrush = SolidColor(HarnessTokens.Colors.Accent),
+            textStyle = MaterialTheme.typography.bodySmall.copy(color = if (enabled) colors.Text else colors.TextDisabled),
+            cursorBrush = SolidColor(colors.Text),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            modifier = Modifier.fillMaxWidth().semantics { testTag = tag }
-                .border(1.dp, HarnessTokens.Colors.Border, RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().height(36.dp).semantics { testTag = tag }
+                .clip(shape)
+                .background(if (isDark) Color(0xFF2B2B2B) else colors.SurfaceSecondary)
+                .border(1.dp, colors.Border, shape)
+                .padding(horizontal = 10.dp, vertical = 9.dp),
         )
     }
 }

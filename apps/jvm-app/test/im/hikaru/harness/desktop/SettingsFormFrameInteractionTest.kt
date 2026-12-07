@@ -85,11 +85,12 @@ class SettingsFormFrameInteractionTest {
         val wide = listOf(Size(1440f, 900f), Size(2560f, 1440f))
         val narrow = listOf(Size(1440f, 900f))
         val plans = listOf(
-            Triple("appearance", "settings-appearance-title", wide),
+            Triple("general", "settings-general-title", narrow),
+            Triple("appearance", "settings-appearance-title", narrow),
             Triple("models", "settings-models-title", narrow),
             Triple("keyboard-shortcuts", "settings-shortcuts-title", narrow),
             Triple("connections", "settings-connections-title", narrow),
-            Triple("git", "git-page", narrow),
+            Triple("git", "settings:git:preferences", narrow),
             Triple("worktrees", "worktrees-page", narrow),
         )
         for ((slug, tag, sizes) in plans) {

@@ -29,14 +29,12 @@ class PluginRoutingInteractionTest {
             val connection = RoutingPluginConnection("first")
             setContent { HarnessApp(connection,
                 initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository) }
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-first-enabled")).assertExists()
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-first-disabled")).assertExists()
-            onNodeWithTag("plugins-filter-enabled").performClick()
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-first-enabled")).assertExists()
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-first-disabled")).assertDoesNotExist()
-            onNodeWithTag("plugins-filter-all").performClick()
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-first-disabled")).assertExists().performClick()
-            onNodeWithTag(pluginsPageRowTag("installed-plugin-detail-page")).assertExists()
+            onNodeWithTag("plugins-installed:first-enabled").assertExists()
+            onNodeWithTag("plugins-installed:first-disabled").assertExists()
+            onNodeWithTag("plugins-empty-state").assertExists()
+            onNodeWithTag("plugins-enabled-only").assertDoesNotExist()
+            onNodeWithTag("plugins-installed:first-disabled").performClick()
+            onNodeWithTag("installed-plugin-detail-page").assertExists()
             onNodeWithText("Detail for first-disabled").assertExists()
             runOnIdle { assertEquals(listOf(PluginId("first-disabled")), repository.details.map { it.second }) }
             onNodeWithTag("plugin-detail-back").performClick()
@@ -67,8 +65,8 @@ class PluginRoutingInteractionTest {
             setContent { HarnessApp(connection, initialDestination = HarnessDestination.PluginInventory) }
             onNodeWithText("插件服务不可用").assertExists()
             onNodeWithText("插件服务未接入").assertDoesNotExist()
-            onNodeWithTag("plugins-filter-all").assertIsNotEnabled()
-            onNodeWithTag("plugins-filter-enabled").assertIsNotEnabled()
+            onNodeWithTag("plugins-navigator-search-toggle").assertIsNotEnabled()
+            onNodeWithTag("plugins-enabled-only").assertDoesNotExist()
             onNodeWithText("Desktop Client UI").assertDoesNotExist()
             onNodeWithTag("plugins-search").assertIsNotEnabled()
             onNodeWithTag("plugins-refresh").assertIsNotEnabled()
@@ -89,13 +87,16 @@ class PluginRoutingInteractionTest {
             onNodeWithTag(pluginsPageRowTag("installed-plugin-detail-page")).assertExists()
             onNodeWithText("Detail for first-disabled").assertExists()
             onNodeWithTag("plugin-detail-back").performClick()
-            // The navigator search edits the same query the page field renders.
-            onNodeWithTag("plugins-search").performTextReplacement("Enabled")
+            // The collapsible sidebar search opens on toggle and shares the page query.
+            onNodeWithTag("plugins-navigator-search").assertDoesNotExist()
+            onNodeWithTag("plugins-navigator-search-toggle").performClick()
+            onNodeWithTag("plugins-navigator-search").assertExists().performTextReplacement("Enabled")
             onNodeWithTag("plugins-installed:first-enabled").assertExists()
             onNodeWithTag("plugins-installed:first-disabled").assertDoesNotExist()
             onNodeWithTag("plugins-search").assertTextContains("Enabled")
             onNodeWithTag("plugins-search").performTextReplacement("no-such-plugin")
-            onNodeWithText("没有匹配的已登记插件").assertExists()
+            onAllNodesWithText("未找到插件").onFirst().assertExists()
+            onNodeWithTag("plugins-enabled-only").assertDoesNotExist()
         }
 
     @Test
@@ -106,18 +107,16 @@ class PluginRoutingInteractionTest {
             setContent { HarnessApp(connection,
                 initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository) }
             val pane = onNodeWithTag("plugins-navigator").getUnclippedBoundsInRoot()
-            val all = onNodeWithTag("plugins-filter-all").getUnclippedBoundsInRoot()
-            val enabled = onNodeWithTag("plugins-filter-enabled").getUnclippedBoundsInRoot()
+            val pluginsTab = onNodeWithTag("plugins-management-tab-plugins").getUnclippedBoundsInRoot()
             val first = onNodeWithTag("plugins-installed:first-enabled").getUnclippedBoundsInRoot()
             val second = onNodeWithTag("plugins-installed:first-disabled").getUnclippedBoundsInRoot()
             // The 2026-10-06 captures put the page-owned navigator at x=52..340 in a 2560px window.
             val paneWidth = pane.right - pane.left
             assertEquals(275f, paneWidth.value, "page-owned navigator width")
             // Rows fill the pane minus the 8dp body padding, are 30px tall and sit on a 1px pitch.
-            assertEquals(8f, (all.left - pane.left).value, "row inset")
-            assertEquals(paneWidth.value - 16f, (all.right - all.left).value, "row fill width")
-            assertEquals(30f, (all.bottom - all.top).value, "leading-glyph row height")
-            assertEquals(31f, (enabled.top - all.top).value, "destination row pitch")
+            assertEquals(8f, (pluginsTab.left - pane.left).value, "row inset")
+            assertEquals(paneWidth.value - 16f, (pluginsTab.right - pluginsTab.left).value, "row fill width")
+            assertEquals(30f, (pluginsTab.bottom - pluginsTab.top).value, "leading-glyph row height")
             assertEquals(31f, (second.top - first.top).value, "installed row pitch")
             // Label at +40: 8dp row padding + 16dp glyph + 8dp gap, matching the capture's 40/41.
             val label = onNode(hasText("Enabled plugin") and hasAnyAncestor(hasTestTag("plugins-installed:first-enabled")),
@@ -142,7 +141,7 @@ class PluginRoutingInteractionTest {
                         // navigator draw its right hairline, which the 2026-10-06 capture shows at x=340.
                         initialDestination = HarnessDestination.PluginInventory, installedPluginRepository = repository) }
                     onNodeWithTag("plugins-navigator").assertExists()
-                    onNodeWithTag("plugins-filter-all").assertIsSelected()
+                    onNodeWithTag("plugins-management-tab-plugins").assertIsSelected()
                     onNodeWithTag("plugins-installed:first-enabled").assertExists()
                     onNodeWithTag("plugins-installed:first-disabled").assertExists()
                     pluginsShellCapture(directory,

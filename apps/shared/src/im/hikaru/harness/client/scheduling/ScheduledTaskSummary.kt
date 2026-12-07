@@ -21,6 +21,11 @@ public fun ScheduledRule.cadenceLabel(): String = when (this) {
     is ScheduledRule.Daily -> "每天"
     is ScheduledRule.Weekdays -> "工作日"
     is ScheduledRule.Weekly -> "每周"
+    is ScheduledRule.Custom -> when (unit) {
+        ScheduledCustomUnit.Hourly -> if (interval == 1) "每小时" else "每 $interval 小时"
+        ScheduledCustomUnit.Daily -> if (interval == 1) "每天" else "每 $interval 天"
+        ScheduledCustomUnit.Weekly -> if (interval == 1) "每周" else "每 $interval 周"
+    }
 }
 
 /** Zone the rule is anchored to, or null for fixed-duration hourly rules that have no zone. */
@@ -29,6 +34,7 @@ public fun ScheduledRule.zoneIdOrNull(): String? = when (this) {
     is ScheduledRule.Daily -> zoneId
     is ScheduledRule.Weekdays -> zoneId
     is ScheduledRule.Weekly -> zoneId
+    is ScheduledRule.Custom -> if (unit == ScheduledCustomUnit.Hourly) null else zoneId
 }
 
 /**
@@ -116,6 +122,11 @@ public fun scheduledSummaryCadence(task: ScheduledTask): String = when (task.sta
         is ScheduledRule.Daily -> "每天 · " + compactClock(rule.hour, rule.minute)
         is ScheduledRule.Weekdays -> "周一至周五"
         is ScheduledRule.Weekly -> rule.day.compactWeekdayLabel()
+        is ScheduledRule.Custom -> when (rule.unit) {
+            ScheduledCustomUnit.Hourly -> if (rule.interval == 1) "每小时" else "每 ${rule.interval} 小时"
+            ScheduledCustomUnit.Daily -> if (rule.interval == 1) "每天 · ${compactClock(rule.hour, rule.minute)}" else "每 ${rule.interval} 天 · ${compactClock(rule.hour, rule.minute)}"
+            ScheduledCustomUnit.Weekly -> if (rule.interval == 1) rule.day.compactWeekdayLabel() else "每 ${rule.interval} 周 · ${rule.day.compactWeekdayLabel()}"
+        }
     }
 }
 

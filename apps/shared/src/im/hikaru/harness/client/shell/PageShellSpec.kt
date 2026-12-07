@@ -80,10 +80,11 @@ public fun pageShellSpec(page: PageId): PageShellSpec =
             docksComposer = false,
         )
 
-        PageId.Library,
+        PageId.Library -> PageShellSpec.NoNavigator
+
         is PageId.Projects,
         is PageId.Project,
-        -> PageShellSpec.NoNavigator
+        -> PageShellSpec(NavigatorKind.None, ownContentColumn = true, docksComposer = false)
 
         is PageId.ScheduledTasks -> PageShellSpec(NavigatorKind.Scheduled)
 
