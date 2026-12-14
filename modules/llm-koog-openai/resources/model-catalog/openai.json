@@ -17,10 +17,29 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
+      "reasoning": false,
+      "tool_call": true,
+      "structured_output": true,
       "temperature": true,
-      "reasoning": false
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.4,
+        "output": 1.6,
+        "cache_read": 0.1
+      },
+      "limit": {
+        "context": 1047576,
+        "output": 32768
+      }
     },
     {
       "id": "gpt-4.1",
@@ -32,10 +51,29 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
+      "reasoning": false,
+      "tool_call": true,
+      "structured_output": true,
       "temperature": true,
-      "reasoning": false
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.0,
+        "output": 8.0,
+        "cache_read": 0.5
+      },
+      "limit": {
+        "context": 1047576,
+        "output": 32768
+      }
     },
     {
       "id": "gpt-4o-2024-08-06",
@@ -47,10 +85,28 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
+      "reasoning": false,
+      "tool_call": true,
+      "structured_output": true,
       "temperature": true,
-      "reasoning": false
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.5,
+        "output": 10.0,
+        "cache_read": 1.25
+      },
+      "limit": {
+        "context": 128000,
+        "output": 16384
+      }
     },
     {
       "id": "gpt-4o-2024-11-20",
@@ -62,10 +118,28 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
+      "reasoning": false,
+      "tool_call": true,
+      "structured_output": true,
       "temperature": true,
-      "reasoning": false
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.5,
+        "output": 10.0,
+        "cache_read": 1.25
+      },
+      "limit": {
+        "context": 128000,
+        "output": 16384
+      }
     },
     {
       "id": "gpt-4o-mini",
@@ -77,10 +151,29 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
+      "reasoning": false,
+      "tool_call": true,
+      "structured_output": true,
       "temperature": true,
-      "reasoning": false
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cache_read": 0.075
+      },
+      "limit": {
+        "context": 128000,
+        "output": 16384
+      }
     },
     {
       "id": "gpt-4o",
@@ -92,10 +185,29 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
+      "reasoning": false,
+      "tool_call": true,
+      "structured_output": true,
       "temperature": true,
-      "reasoning": false
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.5,
+        "output": 10.0,
+        "cache_read": 1.25
+      },
+      "limit": {
+        "context": 128000,
+        "output": 16384
+      }
     },
     {
       "id": "gpt-5-mini",
@@ -107,10 +219,40 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.25,
+        "output": 2.0,
+        "cache_read": 0.025
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "minimal",
         "low",
@@ -128,10 +270,40 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.05,
+        "output": 0.4,
+        "cache_read": 0.005
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "minimal",
         "low",
@@ -149,10 +321,36 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 15.0,
+        "output": 120.0
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 272000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "high"
       ]
@@ -167,10 +365,40 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": true,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 1.25,
+        "output": 10.0,
+        "cache_read": 0.125
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -188,10 +416,38 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": false,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": false,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 21.0,
+        "output": 168.0
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "medium",
         "high",
@@ -208,10 +464,41 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": true,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 1.75,
+        "output": 14.0,
+        "cache_read": 0.175
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -230,10 +517,42 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 1.75,
+        "output": 14.0,
+        "cache_read": 0.175
+      },
+      "limit": {
+        "context": 128000,
+        "input": 100000,
+        "output": 32000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -252,10 +571,42 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": true,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 1.75,
+        "output": 14.0,
+        "cache_read": 0.175
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -274,10 +625,41 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": true,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.75,
+        "output": 4.5,
+        "cache_read": 0.075
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -296,10 +678,41 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": true,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.2,
+        "output": 1.25,
+        "cache_read": 0.02
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -318,10 +731,47 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": false,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": false,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 30.0,
+        "output": 180.0,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 60.0,
+            "output": 270.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "medium",
         "high",
@@ -338,10 +788,52 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": true,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.5,
+        "output": 15.0,
+        "cache_read": 0.25,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 5.0,
+            "output": 22.5,
+            "cache_read": 0.5
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -360,10 +852,48 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 30.0,
+        "output": 180.0,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 60.0,
+            "output": 270.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "medium",
         "high",
@@ -380,10 +910,52 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 5.0,
+        "output": 30.0,
+        "cache_read": 0.5,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 10.0,
+            "output": 45.0,
+            "cache_read": 1.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -402,10 +974,55 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 0.2,
+        "output": 1.2,
+        "cache_read": 0.02,
+        "cache_write": 0.25,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 0.4,
+            "output": 1.8,
+            "cache_read": 0.04,
+            "cache_write": 0.5
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -425,10 +1042,55 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.4,
+        "cache_write": 5.0,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 8.0,
+            "output": 30.0,
+            "cache_read": 0.8,
+            "cache_write": 10.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -448,10 +1110,55 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.0,
+        "output": 12.0,
+        "cache_read": 0.2,
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 4.0,
+            "output": 18.0,
+            "cache_read": 0.4,
+            "cache_write": 5.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -471,10 +1178,55 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 4.0,
+        "output": 20.0,
+        "cache_read": 0.4,
+        "cache_write": 5.0,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 8.0,
+            "output": 30.0,
+            "cache_read": 0.8,
+            "cache_write": 10.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "none",
         "low",
@@ -494,10 +1246,40 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 1.25,
+        "output": 10.0,
+        "cache_read": 0.125
+      },
+      "limit": {
+        "context": 400000,
+        "input": 272000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "minimal",
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "minimal",
         "low",
@@ -515,10 +1297,54 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 10.0,
+        "output": 50.0,
+        "cache_read": 1.0,
+        "cache_write": 12.5,
+        "tiers": [
+          {
+            "tier": {
+              "size": 272000
+            },
+            "input": 20.0,
+            "output": 75.0,
+            "cache_read": 2.0,
+            "cache_write": 25.0
+          }
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "input": 922000,
+        "output": 128000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "low",
         "medium",
@@ -537,10 +1363,45 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": false,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": false,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "audio",
+          "image"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "cost": {
+        "input": 4.0,
+        "output": 24.0,
+        "cache_read": 0.4,
+        "input_audio": 32.0,
+        "output_audio": 64.0
+      },
+      "limit": {
+        "context": 128000,
+        "input": 96000,
+        "output": 32000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "minimal",
         "low",
@@ -559,10 +1420,37 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 20.0,
+        "output": 80.0
+      },
+      "limit": {
+        "context": 200000,
+        "output": 100000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "low",
         "medium",
@@ -579,10 +1467,39 @@
         "text",
         "image"
       ],
-      "toolCall": true,
-      "structuredOutput": true,
-      "temperature": false,
       "reasoning": true,
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "cost": {
+        "input": 2.0,
+        "output": 8.0,
+        "cache_read": 0.5
+      },
+      "limit": {
+        "context": 200000,
+        "output": 100000
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "reasoningEfforts": [
         "low",
         "medium",

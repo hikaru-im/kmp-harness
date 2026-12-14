@@ -1,5 +1,6 @@
 package im.hikaru.harness.desktop.settings
 
+import im.hikaru.harness.bundle.desktop.DesktopModelCapabilityOverride
 import im.hikaru.harness.bundle.desktop.DesktopProviderConfiguration
 import im.hikaru.harness.bundle.desktop.DesktopProviderRevisionConflict
 import im.hikaru.harness.bundle.desktop.DesktopProviderSettings
@@ -37,6 +38,7 @@ public class DesktopModelSettingsBackend(context: Context) : ModelSettingsBacken
                     disabledModelIds = provider.disabledModelIds,
                     selectedModelId = provider.selectedModelId,
                     catalogUpdatedAt = provider.catalogUpdatedAt,
+                    enabled = provider.enabled,
                 )
             },
             protocols = snapshot.protocols.map { ModelProtocol(it.id, it.label) },
@@ -53,7 +55,10 @@ public class DesktopModelSettingsBackend(context: Context) : ModelSettingsBacken
                     connectionFields = descriptor.connectionFields.filterNot { it.secret }.map { ProviderConnectionField(it.id, it.label, it.required) },
                     supportsDiscovery = descriptor.supportsDiscovery,
                     inferenceSupported = plugin.inferenceSupported,
-                    discoveryStatus = descriptor.discoveryStatus)
+                    discoveryStatus = descriptor.discoveryStatus,
+                    apiKeyRequired = descriptor.connectionFields.firstOrNull { it.id == "apiKey" }?.required ?: true,
+                    category = descriptor.category,
+                    description = descriptor.description)
             },
         )
     }
@@ -73,6 +78,16 @@ public class DesktopModelSettingsBackend(context: Context) : ModelSettingsBacken
 
     override suspend fun setModelEnabled(providerId: String, modelId: String, enabled: Boolean, expectedRevision: Long) =
         mapConflict { service.setModelEnabled(providerId, modelId, enabled, expectedRevision) }
+
+    override suspend fun setProviderEnabled(providerId: String, enabled: Boolean, expectedRevision: Long) =
+        mapConflict { service.setProviderEnabled(providerId, enabled, expectedRevision) }
+
+    override suspend fun saveModelCapabilities(
+        providerId: String,
+        modelId: String,
+        override: ModelCapabilityOverride?,
+        expectedRevision: Long,
+    ) = mapConflict { service.saveModelCapabilities(providerId, modelId, override?.toBundle(), expectedRevision) }
 
     override suspend fun selectModel(providerId: String, modelId: String, expectedRevision: Long) =
         mapConflict { service.selectModel(providerId, modelId, expectedRevision) }
@@ -115,6 +130,21 @@ public class DesktopModelSettingsBackend(context: Context) : ModelSettingsBacken
             defaultMaxTokens = defaultMaxTokens,
         ) },
         selectable = selectable, absentFromCatalog = absentFromCatalog,
+        capabilities = capabilities?.toClient(),
+    )
+
+    private fun DesktopModelCapabilityOverride.toClient(): ModelCapabilityOverride = ModelCapabilityOverride(
+        contextWindow, maxOutputTokens, reasoningEfforts, reasoningBudgetCap, serviceTiers,
+        toolCall, structuredOutput, temperatureSupported, interleaved,
+        inputModalities, outputModalities, defaultTemperature,
+        costInput, costOutput, costCacheWrite, costCacheRead,
+    )
+
+    private fun ModelCapabilityOverride.toBundle(): DesktopModelCapabilityOverride = DesktopModelCapabilityOverride(
+        contextWindow, maxOutputTokens, reasoningEfforts, reasoningBudgetCap, serviceTiers,
+        toolCall, structuredOutput, temperatureSupported, interleaved,
+        inputModalities, outputModalities, defaultTemperature,
+        costInput, costOutput, costCacheWrite, costCacheRead,
     )
 
     private fun CapabilitySupport.toClient(): ModelCapabilitySupport = when (this) {

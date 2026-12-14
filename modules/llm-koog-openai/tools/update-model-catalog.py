@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Generate the bundled OpenAI catalog from a pinned models.dev checkout."""
-import argparse, json, subprocess, tempfile, tomllib
+import argparse, json, subprocess, tempfile
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10 and earlier
+    import tomli as tomllib
 from pathlib import Path
 
 REVISION = "26703fa74cc2a990d4a095d5dce6d79dd2202524"
@@ -38,16 +42,26 @@ def generate(root):
             "id": provider_path.stem,
             "name": item.get("name") or provider_path.stem,
             "description": item.get("description") or item.get("name") or provider_path.stem,
+            # Legacy fields remain for existing consumers; the source-shaped fields below
+            # retain the original models.dev values without turning missing data into false.
             "contextWindow": context,
             "maxOutputTokens": output,
             "inputModalities": [value for value in ("text", "image") if value in inputs],
-            "toolCall": bool(item.get("tool_call", False)),
-            "structuredOutput": bool(item.get("structured_output", False)),
-            "temperature": bool(item.get("temperature", False)),
-            "reasoning": bool(item.get("reasoning", False)),
         }
+        for key in (
+            "reasoning",
+            "tool_call",
+            "structured_output",
+            "temperature",
+            "modalities",
+            "cost",
+            "limit",
+            "reasoning_options",
+        ):
+            if key in item:
+                entry[key] = item[key]
         efforts = []
-        for option in provider.get("reasoning_options", []):
+        for option in item.get("reasoning_options", []):
             if option.get("type") == "effort" and all(isinstance(value, str) and value for value in option.get("values", [])):
                 efforts = option["values"]
         if efforts:

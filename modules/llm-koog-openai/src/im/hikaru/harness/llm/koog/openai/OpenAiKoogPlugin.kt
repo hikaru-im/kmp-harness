@@ -46,7 +46,7 @@ public class OpenAiKoogPlugin(private val config: OpenAiKoogPluginConfig = OpenA
         val llm = context.llm
         val factory = OpenAiCompatibleAdapterFactory(config.httpClientFactory)
         BuiltinProviderContributions.all().forEach { contribution ->
-            scope.add(llm.registerProviderContribution(if (contribution.descriptor.id in compatibleVendors)
+            scope.add(llm.registerProviderContribution(if (contribution.descriptor.id in BuiltinProviderContributions.compatibleVendors)
                 contribution.copy(adapterFactory = factory) else contribution))
         }
         val templates = OpenAiKoogCatalog.installedRoutes()
@@ -54,24 +54,28 @@ public class OpenAiKoogPlugin(private val config: OpenAiKoogPluginConfig = OpenA
             val executable = linkedMapOf<String, KoogProviderSettings>()
             settings.providers.forEach { (id, value) ->
                 val provider = value.normalized()
+                if (!provider.enabled) return@forEach
                 val contribution = llm.providerContribution(provider.vendor!!) ?: error("Unknown vendor '${provider.vendor}'")
                 require(provider.api in contribution.descriptor.protocols) { "Protocol '${provider.api}' is unavailable for '${provider.vendor}'" }
                 // Discovery-only connections remain in the directory and do not invalidate other instances.
                 if (contribution.adapterFactory != null &&
-                    (provider.vendor == "openai" || !provider.models.isNullOrEmpty() ||
+                    (provider.vendor == "openai" || provider.vendor == "ollama" || !provider.models.isNullOrEmpty() ||
                         (provider.catalogMatchesConnection() && (provider.discoveredCatalog?.models.orEmpty() + provider.retainedModels).isNotEmpty()))) executable[id] = provider
             }
             return KoogLlmSettings(executable).resolveRoutes(templates).filter { it.models.isNotEmpty() }
         }
         suspend fun create(settings: KoogProviderSettings, route: KoogProviderRoute, credentials: KoogCredentialResolver): LlmProviderAdapter {
             val provider = settings.normalized()
-            val reference = provider.credential ?: throw LlmException("Credential reference is missing", LlmErrorCode.INVALID_CREDENTIAL)
+            val reference = provider.credential
+            if (reference == null && provider.vendor != "ollama")
+                throw LlmException("Credential reference is missing", LlmErrorCode.INVALID_CREDENTIAL)
+            val apiKey = if (reference == null) "" else credentials.resolveRequired(provider.provider, reference)
             require(provider.vendor == "openai" || provider.baseUrl != null) { "Vendor '${provider.vendor}' requires an explicit endpoint" }
             val connection = LlmProviderConnection(provider.provider, provider.vendor!!, provider.api!!,
                 provider.baseUrl ?: "https://api.openai.com/v1", provider.serviceVariant, provider.region,
-                provider.workspace, reference.name, apiVersion = provider.apiVersion)
+                provider.workspace, reference?.name, apiVersion = provider.apiVersion)
             return llm.createProviderAdapter(connection.vendor, LlmProviderAccess(connection,
-                apiKey = credentials.resolveRequired(provider.provider, reference), displayName = provider.displayName,
+                apiKey = apiKey, displayName = provider.displayName,
                 requestTimeoutMillis = provider.requestTimeoutMillis, connectTimeoutMillis = provider.connectTimeoutMillis,
                 socketTimeoutMillis = provider.socketTimeoutMillis,
                 models = route.models.map { model -> LlmResolvedModelInfo(provider.provider, model.model.id, model.name,
@@ -111,7 +115,7 @@ public class OpenAiKoogPlugin(private val config: OpenAiKoogPluginConfig = OpenA
     }
 }
 
-private val compatibleVendors = setOf("openai", "deepseek", "alibaba", "moonshot", "zhipu")
+
 
 private fun KoogProviderSettings.normalized(): KoogProviderSettings = copy(
     vendor = vendor ?: "openai",

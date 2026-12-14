@@ -14,6 +14,7 @@ import im.hikaru.harness.llm.koog.KoogProviderRoute
 import im.hikaru.harness.llm.koog.KoogProviderSettings
 import im.hikaru.harness.llm.koog.resolveRequired
 import im.hikaru.harness.llm.koog.openai.chat.OpenAiChatOptionMapper
+import im.hikaru.harness.llm.koog.openai.providers.BuiltinProviderContributions
 import im.hikaru.harness.llm.koog.openai.responses.OpenAiResponsesOptionMapper
 import im.hikaru.harness.llm.koog.openai.semantics.OpenAiToolDescriptorSchemaGenerator
 import java.net.URI
@@ -68,26 +69,24 @@ public class OpenAiPromptExecutorFactory(
         val selectedSettings = routeIds.map(settingsByProvider::getValue)
         val connection = selectedSettings.single()
         val vendor = connection.vendor ?: "openai"
-        if (vendor !in setOf("openai", "deepseek", "alibaba", "moonshot", "zhipu")) {
+        if (vendor !in BuiltinProviderContributions.compatibleVendors) {
             throw LlmException("No OpenAI-compatible inference transport for vendor '$vendor'", KoogLlmErrorCode.UNSUPPORTED_OPTION)
         }
         if (vendor != "openai" && connection.baseUrl == null) {
             throw LlmException("Vendor '$vendor' requires an explicit endpoint preset", KoogLlmErrorCode.UNSUPPORTED_OPTION)
         }
-        if (vendor in setOf("moonshot", "zhipu") && selectedApis.any { it != OpenAiChatOptionMapper.OPENAI_CHAT_COMPLETIONS_API_ID }) {
+        if (vendor !in RESPONSES_CAPABLE_VENDORS && selectedApis.any { it != OpenAiChatOptionMapper.OPENAI_CHAT_COMPLETIONS_API_ID }) {
             throw LlmException("Vendor '$vendor' has no verified Responses transport", KoogLlmErrorCode.UNSUPPORTED_OPTION)
         }
-        val references =
-            selectedSettings.map { setting ->
-                setting.credential
-                    ?: throw LlmException(
-                        message =
-                            "OpenAI credential reference is not configured for ${setting.provider}",
-                        code = im.hikaru.harness.llm.LlmErrorCode.INVALID_CREDENTIAL,
-                    )
-            }
-        val referenceNames = references.map { reference -> reference.name }.distinct()
-        if (referenceNames.size != 1) {
+        val localCredentialFree = vendor == "ollama"
+        val references = selectedSettings.map { setting ->
+            setting.credential ?: if (localCredentialFree) null else throw LlmException(
+                message = "OpenAI credential reference is not configured for ${setting.provider}",
+                code = im.hikaru.harness.llm.LlmErrorCode.INVALID_CREDENTIAL,
+            )
+        }
+        val referenceNames = references.filterNotNull().map { reference -> reference.name }.distinct()
+        if (referenceNames.size > 1 || (!localCredentialFree && referenceNames.size != 1)) {
             throw LlmException(
                 message =
                     "OpenAI Provider profiles must share one credential reference per executor",
@@ -122,12 +121,11 @@ public class OpenAiPromptExecutorFactory(
                 code = KoogLlmErrorCode.UNSUPPORTED_OPTION,
             )
         }
-        val reference = references.first()
-        val apiKey =
-            credentials.resolveRequired(
-                provider = selectedSettings.first().provider,
-                reference = reference,
-            )
+        val reference = references.firstOrNull()
+        val apiKey = if (reference == null) "" else credentials.resolveRequired(
+            provider = selectedSettings.first().provider,
+            reference = reference,
+        )
         val baseUrl = baseUrls.single()
         val client =
             ReasoningOpenAiClient(
@@ -185,6 +183,8 @@ public class OpenAiPromptExecutorFactory(
 
     public companion object {
         public const val DEFAULT_BASE_URL: String = "https://api.openai.com"
+
+        private val RESPONSES_CAPABLE_VENDORS = setOf("openai", "deepseek", "alibaba")
 
         private val SUPPORTED_API_IDS =
             setOf(

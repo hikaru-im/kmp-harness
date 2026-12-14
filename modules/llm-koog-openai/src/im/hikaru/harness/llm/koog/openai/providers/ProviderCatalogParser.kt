@@ -8,7 +8,11 @@ import kotlinx.serialization.json.*
 internal object ProviderCatalogParser {
     fun parse(vendor: String, body: String): ProviderCatalogPage {
         try {
-            val root = Json.parseToJsonElement(body).jsonObject
+            val parsed = Json.parseToJsonElement(body)
+            if (vendor == "together" && parsed is JsonArray) {
+                return ProviderCatalogPage(models = parsed.map { parseModel(vendor, it.jsonObject) })
+            }
+            val root = parsed.jsonObject
             if (vendor == "alibaba" && root["success"].booleanValue() == false) error("Catalog request failed")
             val container = if (vendor == "alibaba") root["output"]?.jsonObject
                 ?: error("Missing output") else root

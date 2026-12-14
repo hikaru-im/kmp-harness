@@ -78,12 +78,12 @@ class DesktopModelSettingsBackendTest {
     }
 
     @Test
-    fun legacyMissingReferenceIsNotReportedAsConfiguredAndCanBeRepairedAfterRestart() = runBlocking {
+    fun configuredProviderMissingReferenceIsNotReportedAsConfiguredAndCanBeRepairedAfterRestart() = runBlocking {
         val store = InMemorySettingsDocumentStore()
         store.write(buildJsonObject {
             putJsonObject("llm-koog") {
                 putJsonObject("providers") {
-                    putJsonObject("openai") { put("api", "openai-chat-completions") }
+                    putJsonObject("openai") { put("api", "openai-chat-completions"); put("vendor", "openai") }
                 }
             }
         })
@@ -155,28 +155,28 @@ class DesktopModelSettingsBackendTest {
         try {
             val backend = DesktopModelSettingsBackend(runtime.context)
             val before = backend.read()
-            assertEquals(listOf("openai"), before.providers.map { it.id })
-            assertNull(before.providers.single().configuration)
-            assertFalse(before.providers.single().active)
-            backend.save(configured, before.revision)
+            assertTrue(before.providers.isEmpty())
+            backend.save(configured.copy(vendor = "openai", api = "openai-chat-completions"), before.revision)
             val after = backend.read()
             val provider = after.providers.single { it.id == "custom" }
-            assertEquals(configured, provider.configuration)
+            assertEquals(configured.copy(vendor = "openai", api = "openai-chat-completions"), provider.configuration)
             // A newly saved connection without discovery/manual entries remains pending.
             assertFalse(provider.active)
             assertTrue(provider.models.isEmpty())
             val text = Files.readString(path)
             assertFalse(text.contains("synthetic-test-value"))
-            assertEquals("yes", Json.parseToJsonElement(text).jsonObject["unrelated"]!!.jsonObject["keep"]!!.jsonPrimitive.content)
+            backend.save(configured.copy(id = "custom-two", displayName = "Custom endpoint 2", vendor = "openai", api = "openai-responses"), after.revision)
+            assertEquals(setOf("custom", "custom-two"), backend.read().providers.map { it.id }.toSet())
+            assertFalse(backend.read().providers.any { it.id == "openai" })
         } finally { runtime.context.dispose() }
         val reopened = host(FileSettingsDocumentStore(SettingsFileConfig(path, watch = false)))
         try {
             val backend = DesktopModelSettingsBackend(reopened.context)
             val loaded = backend.read()
-            assertEquals(configured, loaded.providers.single { it.id == "custom" }.configuration)
+            assertEquals(configured.copy(vendor = "openai", api = "openai-chat-completions"), loaded.providers.single { it.id == "custom" }.configuration)
+            assertEquals(setOf("custom", "custom-two"), loaded.providers.map { it.id }.toSet())
             backend.remove("custom", loaded.revision)
-            assertTrue(backend.read().providers.none { it.id == "custom" })
-            assertEquals(listOf("openai"), backend.read().providers.map { it.id })
+            assertEquals(listOf("custom-two"), backend.read().providers.map { it.id })
         } finally { reopened.context.dispose() }
     }
 
@@ -189,11 +189,12 @@ class DesktopModelSettingsBackendTest {
                 putJsonObject("providers") {
                     putJsonObject("openai") {
                         put("api", "openai-chat-completions")
+                        put("vendor", "openai")
                         putJsonObject("credential") { put("name", "MODEL_TEST_KEY") }
                         put("models", buildJsonArray { add(buildJsonObject { put("id", modelId); put("name", "User model name"); put("maxTokens", 64); put("input", buildJsonArray { add("text") }) }) })
                         put("defaultInput", buildJsonArray { add("text") })
                     }
-                    putJsonObject("other") { put("api", "openai-responses"); putJsonObject("credential") { put("name", "MODEL_TEST_KEY") } }
+                    putJsonObject("other") { put("api", "openai-responses"); put("vendor", "openai"); putJsonObject("credential") { put("name", "MODEL_TEST_KEY") } }
                 }
             }
             val scope = runtime.context.require(SettingsKey).scope(settingsNamespace("llm-koog"))
@@ -222,6 +223,7 @@ class DesktopModelSettingsBackendTest {
                 putJsonObject("providers") {
                     putJsonObject("openai") {
                         put("api", "openai-chat-completions")
+                        put("vendor", "openai")
                         putJsonObject("credential") { put("name", "MODEL_TEST_KEY") }
                         putJsonObject("modelOverrides") {
                             putJsonObject(modelId) {
@@ -259,7 +261,7 @@ class DesktopModelSettingsBackendTest {
         try {
             val backend = DesktopModelSettingsBackend(runtime.context)
             val first = backend.read()
-            val newer = ProviderConfiguration("openai", "External edit", credentialName = "MODEL_TEST_KEY")
+            val newer = ProviderConfiguration("openai", "External edit", vendor = "openai", api = "openai-chat-completions", credentialName = "MODEL_TEST_KEY")
             backend.save(newer, first.revision)
             assertFailsWith<ProviderRevisionConflict> { backend.save(newer.copy(displayName = "Stale UI"), first.revision) }
             assertEquals("External edit", backend.read().providers.single { it.id == "openai" }.displayName)
@@ -290,11 +292,113 @@ class DesktopModelSettingsBackendTest {
         val runtime = host(InMemorySettingsDocumentStore(), readOnly)
         try {
             val backend = DesktopModelSettingsBackend(runtime.context)
-            assertFalse(backend.read().providers.single().credentialWritable)
+            assertTrue(backend.read().providers.isEmpty())
             assertFailsWith<IllegalStateException> { backend.setCredential("MODEL_TEST_KEY", "synthetic-test-value") }
             assertEquals(0, writes)
             assertFailsWith<IllegalArgumentException> { backend.save(ProviderConfiguration("custom", api = "missing-protocol"), backend.read().revision) }
-            assertNull(backend.read().providers.single().configuration)
+            assertTrue(backend.read().providers.isEmpty())
         } finally { runtime.context.dispose() }
+    }
+
+    @Test
+    fun ollamaSavesDiscoversAndActivatesWithoutCredential() = runBlocking {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        val runtime = host(InMemorySettingsDocumentStore())
+        server.createContext("/") { exchange ->
+            assertNull(exchange.requestHeaders.getFirst("Authorization"))
+            val body = """{"object":"list","data":[{"id":"qwen2.5-coder","name":"Qwen 2.5 Coder"}]}""".toByteArray()
+            exchange.responseHeaders.add("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val backend = DesktopModelSettingsBackend(runtime.context)
+            val before = backend.read()
+            val config = ProviderConfiguration(
+                id = "ollama-local",
+                displayName = "Ollama (Local)",
+                api = "openai-chat-completions",
+                baseUrl = "http://127.0.0.1:${server.address.port}/v1",
+                credentialName = null,
+                vendor = "ollama",
+            )
+            val discovered = backend.discoverDraft(config, "")
+            assertEquals(listOf("qwen2.5-coder"), discovered.models.map { it.id })
+            backend.save(config, before.revision)
+            val after = backend.read()
+            val provider = after.providers.single { it.id == "ollama-local" }
+            assertTrue(provider.active)
+            assertNull(provider.applicationError)
+            assertEquals(listOf("qwen2.5-coder"), provider.models.map { it.id })
+        } finally {
+            server.stop(0)
+            runtime.context.dispose()
+        }
+    }
+
+    @Test
+    fun providerEnableToggleAndModelCapabilityOverridesPersistCleanly() = runBlocking {
+        val store = InMemorySettingsDocumentStore()
+        val runtime = host(store)
+        try {
+            val backend = DesktopModelSettingsBackend(runtime.context)
+            backend.save(
+                ProviderConfiguration(
+                    id = "custom-cap",
+                    displayName = "Cap Test",
+                    api = "openai-chat-completions",
+                    baseUrl = "https://api.openai.com/v1",
+                    credentialName = "MODEL_TEST_KEY",
+                    vendor = "openai",
+                    modelIds = listOf("gpt-5.2-codex"),
+                ),
+                backend.read().revision,
+            )
+            // Save models.dev capabilities override
+            backend.saveModelCapabilities(
+                "custom-cap",
+                "gpt-5.2-codex",
+                ModelCapabilityOverride(
+                    contextWindow = 200_000L,
+                    maxOutputTokens = 32_768L,
+                    reasoningEfforts = listOf("low", "medium", "high"),
+                    serviceTiers = listOf("standard", "fast"),
+                    toolCall = true,
+                    structuredOutput = true,
+                    temperatureSupported = true,
+                    interleaved = false,
+                    inputModalities = listOf("text", "image"),
+                    outputModalities = listOf("text"),
+                    defaultTemperature = 0.2,
+                    costInput = 2.5,
+                    costOutput = 10.0,
+                ),
+                backend.read().revision,
+            )
+            val afterCap = backend.read().providers.single { it.id == "custom-cap" }
+            val modelCap = requireNotNull(afterCap.models.single { it.id == "gpt-5.2-codex" }.capabilities)
+            assertEquals(200_000L, modelCap.contextWindow)
+            assertEquals(32_768L, modelCap.maxOutputTokens)
+            assertEquals(listOf("low", "medium", "high"), modelCap.reasoningEfforts)
+            assertEquals(listOf("standard", "fast"), modelCap.serviceTiers)
+            assertEquals(2.5, modelCap.costInput)
+
+            // Disable provider without deleting config
+            backend.setProviderEnabled("custom-cap", false, backend.read().revision)
+            val disabled = backend.read().providers.single { it.id == "custom-cap" }
+            assertFalse(disabled.enabled)
+            assertFalse(disabled.active)
+            assertNull(disabled.applicationError)
+
+            // Re-enable provider and reset capability overrides
+            backend.setProviderEnabled("custom-cap", true, backend.read().revision)
+            assertTrue(backend.read().providers.single { it.id == "custom-cap" }.active)
+            backend.saveModelCapabilities("custom-cap", "gpt-5.2-codex", null, backend.read().revision)
+            val resetCap = backend.read().providers.single { it.id == "custom-cap" }.models.single().capabilities
+            assertNull(resetCap?.costInput)
+        } finally {
+            runtime.context.dispose()
+        }
     }
 }

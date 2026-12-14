@@ -2,58 +2,60 @@ package im.hikaru.harness.client.page
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import im.hikaru.harness.client.settings.*
 import im.hikaru.harness.ui.foundation.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 
-/** How a new provider starts: an installed vendor preset, or a hand-declared connection. */
-private enum class ProviderAddMode { Preset, Custom }
+private val ModelRowActionButtonSize = 32.dp
+private val ModelRowActionIconSize = 16.dp
+private val ModelRowActionSpacing = 8.dp
 
-private data class ProviderEditorSession(
-    val configuration: ProviderConfiguration,
-    val revision: Long,
-    val creating: Boolean,
-    val mode: ProviderAddMode = ProviderAddMode.Preset,
-)
-
-private data class ProviderEditorState(
-    val session: ProviderEditorSession,
-    val draft: MutableState<ProviderDraft>,
-    val apiKey: MutableState<String>,
-    val discovering: MutableState<Boolean> = mutableStateOf(false),
-    val discovered: MutableState<ModelDiscoveryResult?> = mutableStateOf(null),
-)
-private data class ProviderRemovalSession(val provider: ConfigurableProvider, val revision: Long)
-
-private fun providerStatus(provider: ConfigurableProvider): String = when {
-    provider.applying -> "正在应用"
-    provider.applicationError != null && provider.active -> "新配置未生效，沿用上次配置"
-    provider.applicationError != null -> "配置未生效"
-    provider.active -> "已生效"
-    provider.configuration != null -> "待生效"
-    else -> "未配置"
+private enum class PresetFilterCategory(val id: String, val label: String) {
+    All("all", "全部"),
+    Official("official", "官方"),
+    Aggregator("aggregator", "聚合平台"),
 }
 
+private sealed interface ActiveModelModal {
+    data class AddPreset(val plugin: ProviderPlugin) : ActiveModelModal
+    data object AddCustom : ActiveModelModal
+    data class EditProvider(val providerId: String, val isPreset: Boolean) : ActiveModelModal
+    data class EditModelCapabilities(val providerId: String, val modelId: String) : ActiveModelModal
+}
+
+/**
+ * Codex App-aligned Model Manager implementing the Stitch layout (`_1/code.html` & `_2/code.html`)
+ * using Harness's measured Codex visual system:
+ * - Natural `Canvas` surface with `HarnessTokens.Colors` across light & dark themes
+ * - Full-pill `32dp` search input matching `ProjectToolbarSearchField`
+ * - Measured `32×19dp` `HarnessSwitch`, `16dp` rounded `SurfaceElevated` popovers, `10dp` Codex buttons/chips
+ * - Unified `SettingsContentMaxWidth` (`728dp`) across both main list and official preset directory sub-page
+ */
 @Composable
 public fun SettingsModelsPage(
     state: ModelSettingsState,
@@ -67,617 +69,1100 @@ public fun SettingsModelsPage(
     onConnect: ((ProviderConfiguration, String, Long) -> Unit)? = null,
     onModelEnabled: (String, String, Boolean, Long) -> Unit = { _, _, _, _ -> },
     onModelSelected: (String, String, Long) -> Unit = { _, _, _ -> },
+    onProviderEnabled: (String, Boolean, Long) -> Unit = { _, _, _ -> },
+    onModelCapabilitiesSave: (String, String, ModelCapabilityOverride?, Long) -> Unit = { _, _, _, _ -> },
 ) {
-    var query by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf<ProviderEditorSession?>(null) }
-    var addEditorStates by remember { mutableStateOf<Map<ProviderAddMode, ProviderEditorState>>(emptyMap()) }
-    var removing by remember { mutableStateOf<ProviderRemovalSession?>(null) }
+    val colors = HarnessTokens.Colors
     val snapshot = state.snapshot
-    fun closeEditor() {
-        editing = null
-        addEditorStates = emptyMap()
-        query = ""
-    }
-    fun edit(provider: ConfigurableProvider) {
-        addEditorStates = emptyMap()
-        editing = ProviderEditorSession(
-            provider.configuration ?: ProviderConfiguration(
-                provider.id,
-                provider.displayName,
-                api = snapshot.protocols.firstOrNull()?.id ?: "openai-chat-completions",
-            ),
-            snapshot.revision,
-            false,
-        )
-        query = ""
-    }
-    fun create(mode: ProviderAddMode, reload: Boolean = false) {
-        if (editing?.creating == true && !reload) {
-            addEditorStates[mode]?.let {
-                editing = it.session
-                query = ""
-                return
-            }
-        } else if (editing?.creating != true) {
-            addEditorStates = emptyMap()
+
+    var showPresetDirectory by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var presetQuery by remember { mutableStateOf("") }
+    var presetCategory by remember { mutableStateOf(PresetFilterCategory.All) }
+    var addMenuExpanded by remember { mutableStateOf(false) }
+    var activeModal by remember { mutableStateOf<ActiveModelModal?>(null) }
+
+    var expandedMap by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var initializedFirstExpand by remember { mutableStateOf(false) }
+    LaunchedEffect(snapshot.providers) {
+        if (!initializedFirstExpand && snapshot.providers.isNotEmpty()) {
+            expandedMap = mapOf(snapshot.providers.first().id to true)
+            initializedFirstExpand = true
         }
-        val plugin = if (mode == ProviderAddMode.Preset) {
-            snapshot.plugins.firstOrNull()
-        } else {
-            snapshot.plugins.firstOrNull { it.id == "openai" } ?: snapshot.plugins.firstOrNull()
-        }
-        val endpoint = plugin?.endpoints?.firstOrNull()
-        val id = if (mode == ProviderAddMode.Preset) {
-            plugin?.let { it.id + "-" + kotlin.random.Random.nextInt(100000, 999999) }.orEmpty()
-        } else {
-            "custom-" + kotlin.random.Random.nextInt(100000, 999999)
-        }
-        val configuration = if (mode == ProviderAddMode.Preset) {
-            ProviderConfiguration(
-                id, plugin?.name.orEmpty(),
-                api = endpoint?.api ?: snapshot.protocols.firstOrNull()?.id ?: "openai-chat-completions",
-                baseUrl = endpoint?.baseUrl,
-                credentialName = if (id.isBlank()) null else "PROVIDER_" + id.replace('-', '_'),
-                vendor = plugin?.id ?: "openai",
-                region = endpoint?.region,
-                serviceVariant = endpoint?.serviceVariant,
-            )
-        } else {
-            ProviderConfiguration(
-                id, "",
-                api = endpoint?.api ?: snapshot.protocols.firstOrNull()?.id ?: "openai-chat-completions",
-                credentialName = "PROVIDER_" + id.replace('-', '_'),
-                vendor = plugin?.id ?: "openai",
-            )
-        }
-        val session = ProviderEditorSession(configuration, snapshot.revision, true, mode)
-        addEditorStates = addEditorStates + (mode to ProviderEditorState(
-            session, mutableStateOf(ProviderDraft.from(configuration)), mutableStateOf(""),
-        ))
-        editing = session
-        query = ""
     }
 
-    SettingsFormFrame(
-        title = "模型管理",
-        testTag = "settings-models-title",
-        subtitle = snapshot.scopeLabel.ifBlank { "配置 Host 模型厂商、凭据与可用模型" },
-        headerAction = if (editing?.creating != true) ({
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                CodexSettingsIconButton(
-                    icon = HarnessIconName.Refresh,
-                    contentDescription = "刷新",
-                    onClick = onRefresh,
-                    enabled = !state.loading && !state.saving,
-                    size = 32.dp,
-                    testTag = "models-refresh",
-                )
-                CodexSettingsPillButton(
-                    text = "添加厂商",
-                    onClick = { create(ProviderAddMode.Preset) },
-                    enabled = state.loaded && snapshot.available && state.canEdit && snapshot.canAddProvider,
-                    primary = true,
-                    testTag = "models-new-provider",
-                )
-            }
-        }) else null,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            if (state.loading) HarnessText("正在读取模型配置…", color = HarnessTokens.Colors.TextMuted)
-            (state.loadError ?: state.saveError)?.let {
-                HarnessText(it, Modifier.semantics { testTag = "models-error" }, color = HarnessTokens.Colors.Danger)
-            }
-            if (state.loaded && !snapshot.available) {
-                HarnessText("无法加载模型配置", Modifier.semantics { testTag = "models-unavailable" }, color = HarnessTokens.Colors.TextMuted)
-            } else if (state.loaded && !state.loading) {
-                if (snapshot.providers.isEmpty() && editing?.creating != true) {
-                    HarnessText("尚无厂商", Modifier.semantics { testTag = "models-empty" }, color = HarnessTokens.Colors.TextMuted)
-                }
-                if (snapshot.providers.isNotEmpty()) {
-                    SettingsFormSection("厂商") {
-                        SettingsFormCard {
-                            snapshot.providers.forEachIndexed { index, provider ->
-                                key(provider.id) {
-                                    if (index > 0) {
-                                        Box(Modifier.fillMaxWidth().height(1.dp).background(HarnessTokens.Colors.BorderSubtle))
-                                    }
-                                    val expanded = editing?.creating == false && editing?.configuration?.id == provider.id
-                                    ProviderRow(provider, expanded, state.canEdit,
-                                        onToggle = {
-                                            if (expanded) closeEditor() else edit(provider)
-                                        },
-                                        onRemove = { removing = ProviderRemovalSession(provider, snapshot.revision) })
-                                    if (expanded) {
-                                        key(editing) {
-                                            ProviderEditor(
-                                                session = editing!!, state = state, provider = provider,
-                                                query = query, onQueryChange = { query = it },
-                                                onRefresh = onRefresh, onSave = onSave, onReload = {
-                                                    editing = ProviderEditorSession(
-                                                        snapshot.providers.firstOrNull { it.id == provider.id }?.configuration
-                                                            ?: editing!!.configuration,
-                                                        snapshot.revision,
-                                                        false,
-                                                    )
-                                                },
-                                                onDismiss = ::closeEditor,
-                                                onSaved = ::closeEditor,
-                                                onDiscoverDraft = onDiscoverDraft,
-                                                onConnect = onConnect,
-                                                onDiscoverModels = onDiscoverModels,
-                                                onModelEnabled = onModelEnabled,
-                                                onModelSelected = onModelSelected,
-                                                onRetryApplication = onRetryApplication,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(HarnessTokens.Colors.BorderSubtle))
-                        }
-                    }
-                }
-                if (editing?.creating == true) {
-                    SettingsFormSection("添加厂商") {
-                        SettingsFormCard {
-                            AddModeSwitch(editing!!.mode,
-                                enabled = state.canEdit && addEditorStates.values.none { it.discovering.value },
-                            ) { mode -> create(mode) }
-                            key(editing) {
-                                ProviderEditor(
-                                    session = editing!!, state = state, provider = null,
-                                    editorState = addEditorStates[editing!!.mode],
-                                    query = query, onQueryChange = { query = it },
-                                    onRefresh = onRefresh, onSave = onSave, onReload = { create(editing!!.mode, reload = true) },
-                                    onDismiss = ::closeEditor,
-                                    onSaved = ::closeEditor,
-                                    onDiscoverDraft = onDiscoverDraft,
-                                    onConnect = onConnect,
-                                    onDiscoverModels = onDiscoverModels,
-                                    onModelEnabled = onModelEnabled,
-                                    onModelSelected = onModelSelected,
-                                    onRetryApplication = onRetryApplication,
+    var modelTestStatus by remember { mutableStateOf<Map<String, Pair<Boolean, String>>>(emptyMap()) }
+
+    fun isOfficialProvider(provider: ConfigurableProvider): Boolean {
+        if (provider.id.startsWith("custom-")) return false
+        val vendor = provider.configuration?.vendor ?: return false
+        if (vendor == "ollama") return false
+        val plugin = snapshot.plugins.firstOrNull { it.id == vendor } ?: return true
+        return plugin.category == "official" || plugin.category == "aggregator"
+    }
+
+    Box(Modifier.fillMaxSize().background(colors.Canvas)) {
+        if (showPresetDirectory) {
+            PresetDirectorySubPage(
+                plugins = snapshot.plugins,
+                loading = state.loading,
+                canAdd = state.loaded && snapshot.available && state.canEdit && snapshot.canAddProvider,
+                query = presetQuery,
+                onQueryChange = { presetQuery = it },
+                category = presetCategory,
+                onCategoryChange = { presetCategory = it },
+                onRefresh = onRefresh,
+                onBack = { showPresetDirectory = false },
+                onSelectPreset = { plugin -> activeModal = ActiveModelModal.AddPreset(plugin) },
+            )
+        } else {
+            SettingsFormFrame(
+                title = "模型",
+                testTag = "settings-models-title",
+                subtitle = "管理供应商、模型与能力设置",
+                headerAction = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CodexPillSearchField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "搜索供应商或模型...",
+                            testTag = "models-provider-search",
+                        )
+                        Box {
+                            val canAdd = state.loaded && snapshot.available && state.canEdit && snapshot.canAddProvider
+                            CodexHeaderAddButton(
+                                enabled = canAdd,
+                                expanded = addMenuExpanded,
+                                testTag = "models-new-provider",
+                                onClick = { addMenuExpanded = true },
+                            )
+                            CodexModelDropdownMenu(
+                                expanded = addMenuExpanded,
+                                onDismissRequest = { addMenuExpanded = false },
+                                minWidth = 156.dp,
+                            ) {
+                                CodexModelDropdownItem(
+                                    text = "添加官方预设",
+                                    testTag = "models-add-route-preset",
+                                    onClick = {
+                                        addMenuExpanded = false
+                                        presetQuery = ""
+                                        presetCategory = PresetFilterCategory.All
+                                        showPresetDirectory = true
+                                    },
+                                )
+                                CodexModelDropdownItem(
+                                    text = "添加自定义供应商",
+                                    testTag = "models-add-route-custom",
+                                    onClick = {
+                                        addMenuExpanded = false
+                                        activeModal = ActiveModelModal.AddCustom
+                                    },
                                 )
                             }
                         }
                     }
+                },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (state.loading) {
+                        HarnessText(
+                            "正在读取模型配置…",
+                            color = colors.TextMuted,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        )
+                    }
+                    (state.loadError ?: state.saveError)?.let { err ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(colors.Danger.copy(alpha = 0.08f))
+                                .border(1.dp, colors.Danger.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            HarnessText(
+                                err,
+                                color = colors.Danger,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                modifier = Modifier.weight(1f).semantics { testTag = "models-error" },
+                            )
+                            if (state.refreshRequired) {
+                                Spacer(Modifier.width(8.dp))
+                                CodexModalButton("刷新", CodexModalButtonVariant.Outline, onRefresh, testTag = "models-refresh")
+                            }
+                        }
+                    }
+
+                    when {
+                        state.loaded && !snapshot.available -> {
+                            HarnessText(
+                                "无法加载模型配置",
+                                color = colors.TextMuted,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                modifier = Modifier.semantics { testTag = "models-unavailable" },
+                            )
+                        }
+                        state.loaded && !state.loading -> {
+                            val q = searchQuery.trim()
+                            val matchingProviders = snapshot.providers.filter { provider ->
+                                q.isEmpty() ||
+                                    provider.displayName.contains(q, ignoreCase = true) ||
+                                    provider.id.contains(q, ignoreCase = true) ||
+                                    (provider.configuration?.vendor?.contains(q, ignoreCase = true) == true) ||
+                                    provider.models.any { it.id.contains(q, ignoreCase = true) || it.name.contains(q, ignoreCase = true) }
+                            }
+
+                            when {
+                                snapshot.providers.isEmpty() -> {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        HorizontalDivider(thickness = 1.dp, color = colors.BorderSubtle)
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            HarnessText(
+                                                "尚未配置供应商",
+                                                color = colors.TextMuted,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                                                modifier = Modifier.semantics { testTag = "models-empty" },
+                                            )
+                                            if (snapshot.canAddProvider && state.canEdit) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    CodexModalButton(
+                                                        text = "添加官方预设",
+                                                        variant = CodexModalButtonVariant.Primary,
+                                                        onClick = { showPresetDirectory = true },
+                                                        testTag = "models-empty-add-preset",
+                                                    )
+                                                    CodexModalButton(
+                                                        text = "添加自定义供应商",
+                                                        variant = CodexModalButtonVariant.Outline,
+                                                        onClick = { activeModal = ActiveModelModal.AddCustom },
+                                                        testTag = "models-empty-add-custom",
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                matchingProviders.isEmpty() -> {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        HorizontalDivider(thickness = 1.dp, color = colors.BorderSubtle)
+                                        Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                                            HarnessText(
+                                                "没有匹配的供应商或模型",
+                                                color = colors.TextMuted,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                                                modifier = Modifier.semantics { testTag = "models-no-results" },
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    val officialProviders = matchingProviders.filter { isOfficialProvider(it) }
+                                    val customProviders = matchingProviders.filterNot { isOfficialProvider(it) }
+
+                                    if (officialProviders.isNotEmpty()) {
+                                        ProviderSection(
+                                            title = "官方预设",
+                                            providers = officialProviders,
+                                            searchQuery = q,
+                                            expandedMap = expandedMap,
+                                            state = state,
+                                            modelTestStatus = modelTestStatus,
+                                            onToggleExpand = { id -> expandedMap = expandedMap + (id to !(expandedMap[id] ?: false)) },
+                                            onOpenSettings = { p -> activeModal = ActiveModelModal.EditProvider(p.id, isPreset = true) },
+                                            onToggleProvider = { p, next -> onProviderEnabled(p.id, next, snapshot.revision) },
+                                            onOpenModelCapabilities = { p, m -> activeModal = ActiveModelModal.EditModelCapabilities(p.id, m.id) },
+                                            onToggleModel = { p, m, next -> onModelEnabled(p.id, m.id, next, snapshot.revision) },
+                                            onRetryApplication = onRetryApplication,
+                                            onTestModel = { p, m ->
+                                                val key = "${p.id}:${m.id}"
+                                                if (onDiscoverModels != null) {
+                                                    modelTestStatus = modelTestStatus + (key to (true to "测试中…"))
+                                                    val started = System.nanoTime()
+                                                    onDiscoverModels(p.id, snapshot.revision)
+                                                    val ms = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+                                                    modelTestStatus = modelTestStatus + (key to (true to "已刷新 · ${ms}ms"))
+                                                }
+                                            },
+                                        )
+                                    }
+
+                                    if (customProviders.isNotEmpty()) {
+                                        ProviderSection(
+                                            title = "自定义供应商",
+                                            providers = customProviders,
+                                            searchQuery = q,
+                                            expandedMap = expandedMap,
+                                            state = state,
+                                            modelTestStatus = modelTestStatus,
+                                            onToggleExpand = { id -> expandedMap = expandedMap + (id to !(expandedMap[id] ?: false)) },
+                                            onOpenSettings = { p -> activeModal = ActiveModelModal.EditProvider(p.id, isPreset = false) },
+                                            onToggleProvider = { p, next -> onProviderEnabled(p.id, next, snapshot.revision) },
+                                            onOpenModelCapabilities = { p, m -> activeModal = ActiveModelModal.EditModelCapabilities(p.id, m.id) },
+                                            onToggleModel = { p, m, next -> onModelEnabled(p.id, m.id, next, snapshot.revision) },
+                                            onRetryApplication = onRetryApplication,
+                                            onTestModel = { p, m ->
+                                                val key = "${p.id}:${m.id}"
+                                                if (onDiscoverModels != null) {
+                                                    modelTestStatus = modelTestStatus + (key to (true to "测试中…"))
+                                                    val started = System.nanoTime()
+                                                    onDiscoverModels(p.id, snapshot.revision)
+                                                    val ms = ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+                                                    modelTestStatus = modelTestStatus + (key to (true to "已刷新 · ${ms}ms"))
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    removing?.let { session ->
-        ProviderRemovalDialog(session, state, onRefresh, onRemove, { removing = null }, { removing = null })
+
+    // Active Modals
+    when (val modal = activeModal) {
+        is ActiveModelModal.AddPreset -> {
+            QuickPresetSetupModal(
+                plugin = modal.plugin,
+                state = state,
+                onDiscoverDraft = onDiscoverDraft,
+                onConnect = onConnect,
+                onSave = onSave,
+                onDismiss = { activeModal = null },
+            )
+        }
+        ActiveModelModal.AddCustom -> {
+            ProviderConfigModal(
+                provider = null,
+                isPresetProvider = false,
+                state = state,
+                onRefresh = onRefresh,
+                onSave = onSave,
+                onRemove = onRemove,
+                onConnect = onConnect,
+                onDiscoverDraft = onDiscoverDraft,
+                onDiscoverModels = onDiscoverModels,
+                onDismiss = { activeModal = null },
+            )
+        }
+        is ActiveModelModal.EditProvider -> {
+            val currentProvider = snapshot.providers.firstOrNull { it.id == modal.providerId }
+            if (currentProvider != null) {
+                ProviderConfigModal(
+                    provider = currentProvider,
+                    isPresetProvider = modal.isPreset,
+                    state = state,
+                    onRefresh = onRefresh,
+                    onSave = onSave,
+                    onRemove = onRemove,
+                    onConnect = onConnect,
+                    onDiscoverDraft = onDiscoverDraft,
+                    onDiscoverModels = onDiscoverModels,
+                    onDismiss = { activeModal = null },
+                )
+            } else {
+                LaunchedEffect(modal) { activeModal = null }
+            }
+        }
+        is ActiveModelModal.EditModelCapabilities -> {
+            val currentProvider = snapshot.providers.firstOrNull { it.id == modal.providerId }
+            val currentModel = currentProvider?.models?.firstOrNull { it.id == modal.modelId }
+            if (currentProvider != null && currentModel != null) {
+                ModelCapabilityModal(
+                    provider = currentProvider,
+                    model = currentModel,
+                    enabled = state.canEdit,
+                    onSave = { override ->
+                        onModelCapabilitiesSave(currentProvider.id, currentModel.id, override, snapshot.revision)
+                    },
+                    onDismiss = { activeModal = null },
+                )
+            } else {
+                LaunchedEffect(modal) { activeModal = null }
+            }
+        }
+        null -> Unit
     }
 }
 
-/** One provider row: identity, live status and the two actions the page offers. */
+/** Codex `添加 ▾` pill button (`32dp` matching adjacent pill search, soft `colors.Text` / `colors.SurfaceCanvas`). */
 @Composable
-private fun ProviderRow(
-    provider: ConfigurableProvider,
+private fun CodexHeaderAddButton(
+    enabled: Boolean,
     expanded: Boolean,
-    canEdit: Boolean,
-    onToggle: () -> Unit,
-    onRemove: () -> Unit,
+    testTag: String,
+    onClick: () -> Unit,
 ) {
-    val dotColor = when {
-        provider.applying -> HarnessTokens.Colors.Warning
-        provider.applicationError != null -> HarnessTokens.Colors.Warning
-        provider.active -> HarnessTokens.Colors.Success
-        provider.configuration != null && provider.credentialConfigured -> HarnessTokens.Colors.Warning
-        else -> HarnessTokens.Colors.TextDisabled
+    val colors = HarnessTokens.Colors
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(50)
+    val background = when {
+        !enabled -> colors.SurfaceSecondary
+        hovered || expanded -> colors.TextSecondary
+        else -> colors.Text
     }
-    val summary = buildString {
-        append(if (provider.credentialConfigured) "凭据已配置" else "凭据未配置")
-        append(" · ")
-        append(if (provider.models.isEmpty()) "无模型" else provider.models.size.toString() + " 个模型")
-        provider.selectedModelId?.let { append(" · 默认 " + it) }
-    }
+    val foreground = if (enabled) colors.SurfaceCanvas else colors.TextDisabled
     Row(
-        Modifier.fillMaxWidth().semantics { testTag = "models-provider-" + provider.id }.padding(vertical = 10.dp),
+        modifier = Modifier
+            .height(32.dp)
+            .harnessPointer(enabled)
+            .clip(shape)
+            .background(background)
+            .border(1.dp, if (focused) colors.BorderFocused else Color.Transparent, shape)
+            .hoverable(interactions, enabled = enabled)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics(mergeDescendants = true) {
+                this.testTag = testTag
+                this.role = Role.Button
+                contentDescription = "添加"
+                if (!enabled) disabled()
+            }
+            .padding(start = 14.dp, end = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(7.dp).background(dotColor, CircleShape))
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            HarnessText(provider.displayName, style = MaterialTheme.typography.bodyMedium)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                HarnessText(
-                    providerStatus(provider),
-                    Modifier.semantics { testTag = "models-status-" + provider.id },
-                    color = if (provider.applicationError != null) HarnessTokens.Colors.Danger else HarnessTokens.Colors.TextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                HarnessText(
-                    "· $summary",
-                    color = HarnessTokens.Colors.TextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            provider.applicationError?.let {
-                HarnessText(it, color = HarnessTokens.Colors.Danger, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            CodexSettingsPillButton(
-                text = if (expanded) "收起" else "编辑",
-                onClick = onToggle,
-                enabled = canEdit,
-                height = 30.dp,
-                testTag = "models-edit-" + provider.id,
-            )
-            if (provider.canRemove) {
-                CodexSettingsPillButton(
-                    text = "删除",
-                    onClick = onRemove,
-                    enabled = canEdit,
-                    danger = true,
-                    height = 30.dp,
-                    testTag = "models-remove-" + provider.id,
-                )
-            }
-        }
+        HarnessText(
+            text = "添加",
+            color = foreground,
+            style = MaterialTheme.typography.bodySmall.copy(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Medium,
+            ),
+            maxLines = 1,
+        )
+        HarnessIcon(HarnessIconName.ChevronDown, tint = foreground, size = 14.dp)
     }
 }
 
-/** DSH's add card switches between adopting a provider preset and declaring a custom route. */
 @Composable
-private fun AddModeSwitch(mode: ProviderAddMode, enabled: Boolean, onMode: (ProviderAddMode) -> Unit) {
-    Row(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CodexSettingsPillButton(
-            text = "厂商预设",
-            onClick = { if (mode != ProviderAddMode.Preset) onMode(ProviderAddMode.Preset) },
-            enabled = enabled,
-            primary = mode == ProviderAddMode.Preset,
-            testTag = "models-add-mode-preset",
-        )
-        CodexSettingsPillButton(
-            text = "自定义连接",
-            onClick = { if (mode != ProviderAddMode.Custom) onMode(ProviderAddMode.Custom) },
-            enabled = enabled,
-            primary = mode == ProviderAddMode.Custom,
-            testTag = "models-add-mode-custom",
-        )
-    }
-}
-
-/** The provider's model catalog, shown inside its editor card. */
-@Composable
-private fun ProviderModelList(
-    provider: ConfigurableProvider,
+private fun ProviderSection(
+    title: String,
+    providers: List<ConfigurableProvider>,
+    searchQuery: String,
+    expandedMap: Map<String, Boolean>,
     state: ModelSettingsState,
+    modelTestStatus: Map<String, Pair<Boolean, String>>,
+    onToggleExpand: (String) -> Unit,
+    onOpenSettings: (ConfigurableProvider) -> Unit,
+    onToggleProvider: (ConfigurableProvider, Boolean) -> Unit,
+    onOpenModelCapabilities: (ConfigurableProvider, ProviderModel) -> Unit,
+    onToggleModel: (ConfigurableProvider, ProviderModel, Boolean) -> Unit,
+    onRetryApplication: () -> Unit,
+    onTestModel: (ConfigurableProvider, ProviderModel) -> Unit,
+) {
+    val colors = HarnessTokens.Colors
+    Column(Modifier.fillMaxWidth()) {
+        // Codex section heading (`14sp` Medium `colors.Text`, muted count on right, hairline divider below)
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HarnessText(
+                title,
+                color = colors.Text,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
+            )
+            HarnessText(
+                "${providers.size} 个供应商",
+                color = colors.TextMuted,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+            )
+        }
+
+        var activeRowIndex by remember { mutableStateOf<Int?>(null) }
+        LaunchedEffect(providers.size) {
+            if (activeRowIndex != null && activeRowIndex!! !in providers.indices) activeRowIndex = null
+        }
+
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = if (activeRowIndex == 0) Color.Transparent else colors.BorderSubtle,
+        )
+        providers.forEachIndexed { index, provider ->
+            key(provider.id) {
+                val expanded = (expandedMap[provider.id] ?: false) || searchQuery.isNotEmpty()
+                ProviderAccordionItem(
+                    provider = provider,
+                    searchQuery = searchQuery,
+                    expanded = expanded,
+                    canEdit = state.canEdit,
+                    modelTestStatus = modelTestStatus,
+                    onHighlightChange = { highlighted ->
+                        if (highlighted) activeRowIndex = index
+                        else if (activeRowIndex == index) activeRowIndex = null
+                    },
+                    onToggleExpand = { onToggleExpand(provider.id) },
+                    onOpenSettings = { onOpenSettings(provider) },
+                    onToggleProvider = { next -> onToggleProvider(provider, next) },
+                    onOpenModelCapabilities = { m -> onOpenModelCapabilities(provider, m) },
+                    onToggleModel = { m, next -> onToggleModel(provider, m, next) },
+                    onRetryApplication = onRetryApplication,
+                    onTestModel = { m -> onTestModel(provider, m) },
+                )
+                if (index < providers.lastIndex) {
+                    val hideDivider = (!expanded && activeRowIndex == index) || activeRowIndex == index + 1
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = if (hideDivider) Color.Transparent else colors.BorderSubtle,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Hover/focus/expanded chevron toggle matching `ProjectExpandToggle` in `LocalProjectsPage.kt`. */
+@Composable
+private fun ProviderExpandToggle(
+    expanded: Boolean,
+    visible: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val colors = HarnessTokens.Colors
+    val shape = RoundedCornerShape(4.dp)
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .alpha(if (visible || focused) 1f else 0f)
+            .border(1.dp, if (focused) colors.BorderFocused else Color.Transparent, shape)
+            .hoverable(interactions)
+            .clickable(
+                interactionSource = interactions,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = "展开/折叠供应商"
+                this.testTag = testTag
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        HarnessIcon(
+            HarnessIconName.ChevronDown,
+            size = 14.dp,
+            tint = if (hovered || focused) colors.Text else colors.TextSecondary,
+            modifier = Modifier.rotate(if (expanded) 0f else -90f),
+        )
+    }
+}
+
+@Composable
+private fun ProviderAccordionItem(
+    provider: ConfigurableProvider,
+    searchQuery: String,
+    expanded: Boolean,
+    canEdit: Boolean,
+    modelTestStatus: Map<String, Pair<Boolean, String>>,
+    onHighlightChange: (Boolean) -> Unit = {},
+    onToggleExpand: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onToggleProvider: (Boolean) -> Unit,
+    onOpenModelCapabilities: (ProviderModel) -> Unit,
+    onToggleModel: (ProviderModel, Boolean) -> Unit,
+    onRetryApplication: () -> Unit,
+    onTestModel: (ProviderModel) -> Unit,
+) {
+    val colors = HarnessTokens.Colors
+    val accent = codexAccentBlue()
+    val headerInteraction = remember { MutableInteractionSource() }
+    val headerHovered by headerInteraction.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(headerHovered) { onHighlightChange(headerHovered) }
+    DisposableEffect(Unit) { onDispose { onHighlightChange(false) } }
+    val chevronVisible = headerHovered || focused || expanded
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .semantics { testTag = "models-provider-${provider.id}" },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp)
+                .onFocusChanged { focused = it.hasFocus }
+                .focusGroup()
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (headerHovered) colors.HoverBackground else Color.Transparent)
+                .hoverable(headerInteraction)
+                .harnessPointer(true)
+                .clickable(
+                    interactionSource = headerInteraction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onToggleExpand,
+                )
+                .semantics {
+                    testTag = "models-provider-header-${provider.id}"
+                    stateDescription = if (expanded) "已展开" else "已折叠"
+                }
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                    ProviderBrandIcon(
+                        vendorId = provider.configuration?.vendor,
+                        tint = colors.Text,
+                        size = 18.dp,
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HarnessText(
+                            provider.displayName,
+                            color = if (provider.enabled) colors.Text else colors.TextMuted,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        ProviderExpandToggle(
+                            expanded = expanded,
+                            visible = chevronVisible,
+                            testTag = "models-expand-${provider.id}",
+                            onClick = onToggleExpand,
+                        )
+                    }
+                    if (provider.applying) {
+                        HarnessText(
+                            "正在应用配置…",
+                            color = colors.TextMuted,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        )
+                    } else if (provider.applicationError != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            HarnessText(
+                                provider.applicationError,
+                                color = colors.Danger,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            HarnessText(
+                                "重试应用",
+                                color = accent,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                                modifier = Modifier
+                                    .clickable(enabled = canEdit, onClick = onRetryApplication)
+                                    .semantics { testTag = "models-retry-application" },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ModelRowActionSpacing),
+            ) {
+                CodexModelIconButton(
+                    onClick = onOpenSettings,
+                    contentDescription = "配置 ${provider.displayName}",
+                    enabled = canEdit,
+                    size = ModelRowActionButtonSize,
+                    shape = RoundedCornerShape(8.dp),
+                    testTag = "models-edit-${provider.id}",
+                ) { tint -> HarnessIcon(HarnessIconName.Settings, tint = tint, size = ModelRowActionIconSize) }
+
+                HarnessSwitch(
+                    checked = provider.enabled,
+                    onCheckedChange = onToggleProvider,
+                    contentDescription = "启用 ${provider.displayName} 供应商",
+                    enabled = canEdit,
+                    testTag = "models-provider-enabled-${provider.id}",
+                )
+            }
+        }
+
+        if (expanded) {
+            val filteredModels = provider.models.filter { m ->
+                searchQuery.isEmpty() ||
+                    provider.displayName.contains(searchQuery, ignoreCase = true) ||
+                    m.id.contains(searchQuery, ignoreCase = true) ||
+                    m.name.contains(searchQuery, ignoreCase = true)
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                if (filteredModels.isEmpty()) {
+                    HarnessText(
+                        if (provider.catalogError != null) provider.catalogError else "暂无模型，点击右侧设置图标获取或添加模型。",
+                        color = colors.TextMuted,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                        modifier = Modifier.padding(start = 48.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                    )
+                } else {
+                    filteredModels.forEach { model ->
+                        val modelEnabled = model.id !in provider.disabledModelIds
+                        val testResult = modelTestStatus["${provider.id}:${model.id}"]
+                        ModelListRow(
+                            provider = provider,
+                            model = model,
+                            modelEnabled = modelEnabled,
+                            canEdit = canEdit,
+                            testResult = testResult,
+                            onOpenCapabilities = { onOpenModelCapabilities(model) },
+                            onToggleEnabled = { next -> onToggleModel(model, next) },
+                            onTestModel = { onTestModel(model) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelListRow(
+    provider: ConfigurableProvider,
+    model: ProviderModel,
+    modelEnabled: Boolean,
+    canEdit: Boolean,
+    testResult: Pair<Boolean, String>?,
+    onOpenCapabilities: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit,
+    onTestModel: () -> Unit,
+) {
+    val colors = HarnessTokens.Colors
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
+    val actionsVisible = hovered || focused
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.hasFocus }
+            .focusGroup()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (hovered) colors.HoverBackground else Color.Transparent)
+            .hoverable(interaction)
+            .harnessPointer(true)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onOpenCapabilities,
+            )
+            .semantics { testTag = "models-row-${provider.id}-${model.id}" }
+            .padding(start = 48.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            HarnessText(
+                model.id,
+                color = if (modelEnabled) colors.Text else colors.TextMuted,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.alpha(if (modelEnabled) 1f else 0.55f),
+            )
+            testResult?.let { (ok, text) ->
+                HarnessText(
+                    text,
+                    color = if (ok) colors.TextMuted else colors.Danger,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    maxLines = 1,
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ModelRowActionSpacing),
+            modifier = Modifier.alpha(if (actionsVisible) 1f else 0f),
+        ) {
+            CodexModelIconButton(
+                onClick = onTestModel,
+                contentDescription = "测试 ${model.id} 连接",
+                enabled = canEdit,
+                size = ModelRowActionButtonSize,
+                shape = RoundedCornerShape(8.dp),
+                testTag = "models-test-${provider.id}-${model.id}",
+            ) { tint -> ModelBoltIcon(tint = tint, size = ModelRowActionIconSize) }
+
+            CodexModelIconButton(
+                onClick = onOpenCapabilities,
+                contentDescription = "配置 ${model.id} 高级能力",
+                enabled = canEdit,
+                size = ModelRowActionButtonSize,
+                shape = RoundedCornerShape(8.dp),
+                testTag = "models-cap-${provider.id}-${model.id}",
+            ) { tint -> HarnessIcon(HarnessIconName.Settings, tint = tint, size = ModelRowActionIconSize) }
+
+            HarnessSwitch(
+                checked = modelEnabled,
+                onCheckedChange = onToggleEnabled,
+                contentDescription = "启用 ${model.id}",
+                enabled = canEdit,
+                testTag = "models-enabled-${provider.id}-${model.id}",
+            )
+        }
+    }
+}
+
+/**
+ * PAGE 2 (`_2/code.html`) aligned to Codex Settings column width (`SettingsContentMaxWidth` = 728dp),
+ * Codex `28dp` `10dp`-radius segmented tabs, and `32dp` full-pill search matching Projects page.
+ */
+@Composable
+private fun PresetDirectorySubPage(
+    plugins: List<ProviderPlugin>,
+    loading: Boolean,
+    canAdd: Boolean,
     query: String,
     onQueryChange: (String) -> Unit,
-    onDiscoverModels: ((String, Long) -> Unit)?,
-    onModelEnabled: (String, String, Boolean, Long) -> Unit,
-    onModelSelected: (String, String, Long) -> Unit,
-) {
-    val snapshot = state.snapshot
-    val plugin = snapshot.plugins.firstOrNull { it.id == provider.configuration?.vendor }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            HarnessText("模型（" + provider.models.size + "）", style = MaterialTheme.typography.titleSmall)
-            Spacer(Modifier.weight(1f))
-            if (onDiscoverModels != null) HarnessButton(
-                when {
-                    state.discoveringProviderId == provider.id -> "获取中…"
-                    plugin?.supportsDiscovery == false -> "载入预置目录"
-                    provider.catalogUpdatedAt == null -> "获取模型列表"
-                    else -> "更新模型列表"
-                },
-                { onDiscoverModels(provider.id, snapshot.revision) },
-                enabled = state.canEdit && provider.configuration != null && provider.credentialConfigured,
-                variant = HarnessButtonVariant.Secondary, size = HarnessControlSize.Compact,
-                testTag = "models-discover-" + provider.id,
-            )
-        }
-        HarnessSearchField(query, onQueryChange, placeholder = "搜索模型", accessibilityLabel = "搜索模型",
-            testTag = "models-search", enabled = !state.loading)
-        provider.catalogSource?.let { HarnessText("目录来源：$it", color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall) }
-        provider.catalogUpdatedAt?.let { HarnessText("最近成功更新：$it", style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted) }
-        provider.catalogWarnings.forEach { HarnessText(it, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall) }
-        provider.catalogError?.let { HarnessText(it, color = HarnessTokens.Colors.Danger, style = MaterialTheme.typography.bodySmall) }
-        val listed = provider.models.filter { query.isBlank() || it.id.contains(query, true) || it.name.contains(query, true) }
-        if (listed.isEmpty()) {
-            HarnessText(if (query.isBlank()) "尚无模型。" else "没有匹配的模型。",
-                Modifier.semantics { testTag = "models-empty" }, color = HarnessTokens.Colors.TextMuted)
-        }
-        listed.forEach { model ->
-            val enabled = model.id !in provider.disabledModelIds
-            val selected = enabled && model.id == provider.selectedModelId
-            Row(Modifier.fillMaxWidth()
-                .background(HarnessTokens.Colors.Text.copy(alpha = if (selected) 0.14f else 0.035f), RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)
-                    .selectable(selected, enabled = state.canEdit && enabled && model.selectable,
-                        role = Role.RadioButton, onClick = { onModelSelected(provider.id, model.id, snapshot.revision) })
-                    .semantics { testTag = "models-select-" + provider.id + "-" + model.id }
-                    .padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    HarnessText(model.name)
-                    if (model.name != model.id) HarnessText(model.id, style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted)
-                    val details = buildList<String> {
-                        model.description?.let { add(it) }
-                        model.contextWindow?.let { add("上下文容量：$it") }
-                        model.maxTokens?.let { add("最大输出：$it") }
-                        if (model.reasoningEfforts.isNotEmpty()) add("推理档位：" + model.reasoningEfforts.joinToString(" / "))
-                    }
-                    if (details.isNotEmpty()) HarnessText(details.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted)
-                    if (model.absentFromCatalog) HarnessText("最新目录未列出", style = MaterialTheme.typography.bodySmall, color = HarnessTokens.Colors.TextMuted)
-                }
-                HarnessSwitch(enabled, { onModelEnabled(provider.id, model.id, it, snapshot.revision) },
-                    "启用 " + model.name, enabled = state.canEdit,
-                    testTag = "models-enabled-" + provider.id + "-" + model.id)
-            }
-        }
-    }
-}
-
-private data class ProviderDraft(
-    val id: String, val name: String, val api: String, val baseUrl: String, val credential: String,
-    val request: String, val connect: String, val socket: String, val context: String, val maxTokens: String,
-    val models: String, val vendor: String, val region: String, val workspace: String,
-    val serviceVariant: String, val apiVersion: String,
-) {
-    fun configuration(): ProviderConfiguration = ProviderConfiguration(
-        id = id.trim(), displayName = name.trim(), api = api, baseUrl = baseUrl.trim().ifBlank { null },
-        credentialName = credential.trim().ifBlank { null },
-        requestTimeoutMillis = request.trim().toLongOrNull(), connectTimeoutMillis = connect.trim().toLongOrNull(),
-        socketTimeoutMillis = socket.trim().toLongOrNull(), defaultContextWindow = context.trim().toLongOrNull(),
-        defaultMaxTokens = maxTokens.trim().toLongOrNull(),
-        modelIds = models.lines().map(String::trim).filter(String::isNotEmpty).takeIf { it.isNotEmpty() },
-        vendor = vendor, region = region.trim().ifBlank { null }, workspace = workspace.trim().ifBlank { null },
-        serviceVariant = serviceVariant.trim().ifBlank { null }, apiVersion = apiVersion.trim().ifBlank { null },
-    )
-
-    companion object {
-        fun from(value: ProviderConfiguration): ProviderDraft = ProviderDraft(
-            value.id, value.displayName, value.api, value.baseUrl.orEmpty(), value.credentialName.orEmpty(),
-            value.requestTimeoutMillis?.toString().orEmpty(), value.connectTimeoutMillis?.toString().orEmpty(), value.socketTimeoutMillis?.toString().orEmpty(),
-            value.defaultContextWindow?.toString().orEmpty(), value.defaultMaxTokens?.toString().orEmpty(), value.modelIds?.joinToString("\n").orEmpty(),
-            value.vendor, value.region.orEmpty(), value.workspace.orEmpty(), value.serviceVariant.orEmpty(), value.apiVersion.orEmpty())
-    }
-}
-
-@Composable
-private fun ProviderEditor(
-    session: ProviderEditorSession, state: ModelSettingsState, provider: ConfigurableProvider?,
-    query: String, onQueryChange: (String) -> Unit,
-    onRefresh: () -> Unit, onSave: (ProviderConfiguration, Long) -> Unit, onReload: () -> Unit,
-    onDismiss: () -> Unit, onSaved: () -> Unit,
-    onDiscoverDraft: (suspend (ProviderConfiguration, String) -> ModelDiscoveryResult)? = null,
-    onConnect: ((ProviderConfiguration, String, Long) -> Unit)? = null,
-    onDiscoverModels: ((String, Long) -> Unit)? = null,
-    onModelEnabled: (String, String, Boolean, Long) -> Unit = { _, _, _, _ -> },
-    onModelSelected: (String, String, Long) -> Unit = { _, _, _ -> },
-    onRetryApplication: () -> Unit = {},
-    editorState: ProviderEditorState? = null,
-) {
-    val localDraft = remember { mutableStateOf(ProviderDraft.from(session.configuration)) }
-    var draft by (editorState?.draft ?: localDraft)
-    var error by remember { mutableStateOf<String?>(null) }
-    var candidate by remember { mutableStateOf<ProviderConfiguration?>(null) }
-    var baseline by remember { mutableStateOf(state.saveRevision) }
-    val localApiKey = remember { mutableStateOf("") }
-    var apiKey by (editorState?.apiKey ?: localApiKey)
-    DisposableEffect(Unit) { onDispose { localApiKey.value = "" } }
-    val localDiscovering = remember { mutableStateOf(false) }
-    var discovering by (editorState?.discovering ?: localDiscovering)
-    val localDiscovered = remember { mutableStateOf<ModelDiscoveryResult?>(null) }
-    var discovered by (editorState?.discovered ?: localDiscovered)
-    var advanced by remember { mutableStateOf(!session.creating || session.mode == ProviderAddMode.Custom || state.snapshot.plugins.isEmpty()) }
-    val scope = rememberCoroutineScope()
-    val plugin = state.snapshot.plugins.firstOrNull { it.id == draft.vendor }
-    val endpoints = plugin?.endpoints.orEmpty()
-    val selectedEndpoint = endpoints.firstOrNull {
-        it.baseUrl == draft.baseUrl && it.region == draft.region && it.serviceVariant == draft.serviceVariant
-    }
-    fun invalidateDiscovery(value: ProviderDraft = draft) {
-        if (draft != value) discovered = null
-        draft = value
-    }
-    LaunchedEffect(state.saveRevision, state.saving, state.refreshRequired, candidate) {
-        if (candidate != null && !state.saving && !state.refreshRequired && state.saveRevision > baseline &&
-            state.completedOperation == "provider:" + candidate?.id && state.confirmedProviderConfiguration == candidate) onSaved()
-    }
-    val enabled = state.canEdit && !discovering
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        (error ?: state.saveError ?: state.loadError)?.let {
-            HarnessText(it, Modifier.semantics { testTag = "provider-editor-error" }, color = HarnessTokens.Colors.Danger)
-        }
-        if (state.refreshRequired) HarnessButton("刷新", onRefresh, enabled = !state.loading && !state.saving,
-            variant = HarnessButtonVariant.Secondary, testTag = "provider-editor-refresh")
-        if (session.creating && state.snapshot.plugins.isNotEmpty()) SettingsFormRow("厂商插件") {
-            SettingsFormSelect(draft.vendor, state.snapshot.plugins.map { it.id }, { id -> state.snapshot.plugins.firstOrNull { it.id == id }?.name ?: id },
-                enabled, "provider-editor-vendor") { vendor ->
-                val selected = state.snapshot.plugins.first { it.id == vendor }
-                val endpoint = selected.endpoints.firstOrNull()
-                draft = draft.copy(vendor = vendor, name = selected.name, api = endpoint?.api ?: selected.protocols.first(),
-                    baseUrl = endpoint?.baseUrl.orEmpty(), region = endpoint?.region.orEmpty(),
-                    serviceVariant = endpoint?.serviceVariant.orEmpty(), workspace = "", models = "")
-                apiKey = ""; discovered = null
-            }
-        }
-        if (endpoints.size > 1) SettingsFormRow("服务入口") {
-            SettingsFormSelect(selectedEndpoint?.id ?: endpoints.first().id, endpoints.map { it.id }, { id -> endpoints.first { it.id == id }.label },
-                enabled, "provider-editor-endpoint") { id ->
-                val endpoint = endpoints.first { it.id == id }
-                draft = draft.copy(baseUrl = endpoint.baseUrl, api = endpoint.api, region = endpoint.region.orEmpty(),
-                    serviceVariant = endpoint.serviceVariant.orEmpty(), workspace = "", models = "")
-                apiKey = ""; discovered = null
-            }
-        }
-        if (plugin?.connectionFields?.any { it.id == "workspace" } == true || selectedEndpoint?.requiresWorkspace == true) {
-            DraftField("Workspace ID" + if (selectedEndpoint?.requiresWorkspace == true) "（必填）" else "（按凭据需要填写）",
-                draft.workspace, { invalidateDiscovery(draft.copy(workspace = it)) }, enabled, "provider-editor-workspace")
-        }
-        DraftField("显示名称", draft.name, { draft = draft.copy(name = it) }, enabled, "provider-editor-name")
-        val credentialWritable = session.creating || provider?.credentialWritable == true
-        if (credentialWritable) {
-            DraftField(
-                "API key" + when {
-                    session.creating -> ""
-                    provider?.credentialConfigured == true -> "（已配置，留空保持不变）"
-                    else -> "（未配置）"
-                },
-                apiKey, { apiKey = it; if (session.creating) invalidateDiscovery() }, enabled,
-                "provider-editor-api-key", password = true,
-            )
-        }
-        if (!session.creating && !credentialWritable) {
-            HarnessText("凭据由 Host 管理；此处只保存凭据引用。",
-                color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall)
-        }
-        if (session.creating && plugin != null && onDiscoverDraft != null && onConnect != null) {
-            HarnessButton(if (discovering) "获取中…" else if (plugin.supportsDiscovery == false) "载入预置模型" else "获取模型列表", {
-                try {
-                    val requested = draft.configuration()
-                    val requestedDraft = draft
-                    val key = apiKey
-                    require(key.isNotBlank()) { "请填写 API key" }
-                    discovering = true; error = null
-                    scope.launch {
-                        try {
-                            val result = onDiscoverDraft(requested, key)
-                            if (draft == requestedDraft && apiKey == key) discovered = result
-                        } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (failure: Exception) { error = failure.message ?: "无法获取模型目录" }
-                        finally { discovering = false }
-                    }
-                } catch (failure: Exception) { error = failure.message ?: "配置无效" }
-            }, enabled = enabled && apiKey.isNotBlank(), testTag = "provider-editor-discover")
-            discovered?.let { result ->
-                HarnessText("目录来源：" + result.source, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall)
-                result.warnings.forEach { HarnessText(it, color = HarnessTokens.Colors.TextMuted, style = MaterialTheme.typography.bodySmall) }
-                if (result.models.isEmpty()) HarnessText("此目录没有返回模型。", color = HarnessTokens.Colors.TextMuted)
-                else Column(Modifier.heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
-                    result.models.forEach { HarnessText(it.name, style = MaterialTheme.typography.bodySmall) }
-                }
-            }
-        }
-        HarnessButton(if (advanced) "收起自定义设置" else "自定义设置", { advanced = !advanced }, enabled = enabled,
-            variant = HarnessButtonVariant.Ghost, testTag = "provider-editor-advanced")
-        if (advanced) {
-            DraftField("Provider ID", draft.id, { draft = draft.copy(id = it) }, enabled && session.creating, "provider-editor-id")
-            SettingsFormRow("API 协议") {
-                SettingsFormSelect(draft.api, plugin?.protocols ?: state.snapshot.protocols.map { it.id }, { id -> state.snapshot.protocols.firstOrNull { it.id == id }?.label ?: id },
-                    enabled, "provider-editor-api") { draft = draft.copy(api = it, models = ""); discovered = null }
-            }
-            DraftField("服务地址（留空使用默认值）", draft.baseUrl, { invalidateDiscovery(draft.copy(baseUrl = it)) }, enabled, "provider-editor-base-url")
-            DraftField("API 版本（按服务需要填写）", draft.apiVersion, { invalidateDiscovery(draft.copy(apiVersion = it)) }, enabled, "provider-editor-api-version")
-            DraftField("凭据引用名称（必填）", draft.credential, { invalidateDiscovery(draft.copy(credential = it)) }, enabled, "provider-editor-credential")
-            DraftField("请求超时 / 毫秒", draft.request, { draft = draft.copy(request = it) }, enabled, "provider-editor-request-timeout")
-            DraftField("连接超时 / 毫秒", draft.connect, { draft = draft.copy(connect = it) }, enabled, "provider-editor-connect-timeout")
-            DraftField("Socket 超时 / 毫秒", draft.socket, { draft = draft.copy(socket = it) }, enabled, "provider-editor-socket-timeout")
-            DraftField("默认上下文容量", draft.context, { draft = draft.copy(context = it) }, enabled, "provider-editor-context")
-            DraftField("默认最大输出", draft.maxTokens, { draft = draft.copy(maxTokens = it) }, enabled, "provider-editor-max-tokens")
-            DraftField("模型 ID（每行一个；留空使用目录）", draft.models, { draft = draft.copy(models = it) }, enabled, "provider-editor-models")
-            if (plugin?.connectionFields?.any { it.id == "region" } == true) {
-                DraftField("Region", draft.region, { draft = draft.copy(region = it) }, enabled, "provider-editor-region")
-            }
-            if (plugin?.connectionFields?.any { it.id == "serviceVariant" } == true) {
-                DraftField("服务类型", draft.serviceVariant, { draft = draft.copy(serviceVariant = it) }, enabled, "provider-editor-service-variant")
-            }
-        }
-        if (provider != null) {
-            ProviderModelList(provider, state, query, onQueryChange, onDiscoverModels, onModelEnabled, onModelSelected)
-            if (provider.applicationError != null) {
-                HarnessButton("重试应用", onRetryApplication, enabled = state.canEdit && !provider.applying,
-                    variant = HarnessButtonVariant.Secondary, size = HarnessControlSize.Compact,
-                    testTag = "models-retry-" + provider.id)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CodexSettingsPillButton("重新加载", onReload, enabled = enabled, height = 36.dp, testTag = "provider-editor-reload")
-            CodexSettingsPillButton("取消", onDismiss, enabled = !state.saving, height = 36.dp, testTag = "provider-editor-cancel")
-            CodexSettingsPillButton(
-                text = if (session.creating) "保存" else "应用",
-                onClick = {
-                    try {
-                        val next = draft.configuration()
-                        next.validate()
-                        baseline = state.saveRevision
-                        candidate = next
-                        error = null
-                        if (onConnect != null && apiKey.isNotBlank()) onConnect(next, apiKey, session.revision)
-                        else onSave(next, session.revision)
-                    } catch (failure: Exception) { error = failure.message ?: "配置无效" }
-                },
-                enabled = enabled,
-                primary = true,
-                height = 36.dp,
-                testTag = "provider-editor-save",
-            )
-        }
-    }
-}
-
-@Composable
-private fun ProviderRemovalDialog(
-    session: ProviderRemovalSession, state: ModelSettingsState, onRefresh: () -> Unit, onRemove: (String, Long) -> Unit,
-    onDismiss: () -> Unit, onRemoved: () -> Unit,
-) {
-    var submitted by remember(session) { mutableStateOf(false) }
-    var baseline by remember(session) { mutableStateOf(state.saveRevision) }
-    LaunchedEffect(state.saveRevision, state.saving, state.refreshRequired, submitted) {
-        if (submitted && !state.saving && !state.refreshRequired && state.saveRevision > baseline && state.completedOperation == "remove:" + session.provider.id) onRemoved()
-    }
-    HarnessDialog(true, { if (!state.saving) onDismiss() }, "删除 Provider 配置") {
-        HarnessText("删除 " + session.provider.displayName + " 的用户配置。已保存的凭据会保留。")
-        (state.saveError ?: state.loadError)?.let { HarnessText(it, color = HarnessTokens.Colors.Danger) }
-        val stale = session.revision != state.snapshot.revision
-        // Codex disables the destructive action when the revision is stale; no explanatory line.
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.refreshRequired) {
-                CodexSettingsPillButton("刷新", onRefresh, enabled = !state.loading && !state.saving, height = 36.dp, testTag = "provider-delete-refresh")
-            }
-            CodexSettingsPillButton("取消", onDismiss, enabled = !state.saving, height = 36.dp)
-            CodexSettingsPillButton(
-                text = if (state.saving) "删除中…" else "删除配置",
-                onClick = {
-                    submitted = true
-                    baseline = state.saveRevision
-                    onRemove(session.provider.id, session.revision)
-                },
-                enabled = !state.saving && !stale && !state.refreshRequired,
-                danger = true,
-                height = 36.dp,
-                testTag = "provider-delete-confirm",
-            )
-        }
-    }
-}
-
-@Composable
-private fun DraftField(
-    label: String, value: String, onValueChange: (String) -> Unit, enabled: Boolean, tag: String,
-    password: Boolean = false,
+    category: PresetFilterCategory,
+    onCategoryChange: (PresetFilterCategory) -> Unit,
+    onRefresh: () -> Unit,
+    onBack: () -> Unit,
+    onSelectPreset: (ProviderPlugin) -> Unit,
 ) {
     val colors = HarnessTokens.Colors
     val isDark = colors.Canvas.luminance() < 0.5f
-    val shape = RoundedCornerShape(8.dp)
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        HarnessText(label, style = MaterialTheme.typography.bodySmall, color = colors.TextMuted)
-        BasicTextField(
-            value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
-            textStyle = MaterialTheme.typography.bodySmall.copy(color = if (enabled) colors.Text else colors.TextDisabled),
-            cursorBrush = SolidColor(colors.Text),
-            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-            modifier = Modifier.fillMaxWidth().height(36.dp).semantics { testTag = tag }
-                .clip(shape)
-                .background(if (isDark) Color(0xFF2B2B2B) else colors.SurfaceSecondary)
-                .border(1.dp, colors.Border, shape)
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+    val q = query.trim()
+
+    fun matchesQuery(p: ProviderPlugin): Boolean = q.isEmpty() ||
+        p.name.contains(q, ignoreCase = true) ||
+        p.id.contains(q, ignoreCase = true) ||
+        (p.description?.contains(q, ignoreCase = true) == true) ||
+        p.endpoints.any { it.label.contains(q, ignoreCase = true) || it.baseUrl.contains(q, ignoreCase = true) }
+
+    val officialList = plugins.filter { (it.category == null || it.category == "official") && matchesQuery(it) }
+    val aggregatorList = plugins.filter { it.category == "aggregator" && matchesQuery(it) }
+
+    val showOfficial = (category == PresetFilterCategory.All || category == PresetFilterCategory.Official) && officialList.isNotEmpty()
+    val showAggregator = (category == PresetFilterCategory.All || category == PresetFilterCategory.Aggregator) && aggregatorList.isNotEmpty()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val narrow = maxWidth < HarnessTokens.Control.SettingsContentMaxWidth
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(top = HarnessTokens.Control.SettingsPageTopPadding, bottom = HarnessTokens.Spacing.Seven),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = HarnessTokens.Control.SettingsContentMaxWidth)
+                    .fillMaxWidth()
+                    .then(if (narrow) Modifier.padding(horizontal = 16.dp) else Modifier)
+                    .semantics { testTag = "preset-directory-page" },
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // Breadcrumb (`模型 > 官方预设供应商`)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        HarnessText(
+                            "模型",
+                            color = colors.TextMuted,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                            modifier = Modifier
+                                .harnessPointer(true)
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(onClick = onBack)
+                                .semantics { testTag = "preset-directory-back" },
+                        )
+                        HarnessIcon(HarnessIconName.ChevronRight, tint = colors.TextMuted, size = 14.dp)
+                        HarnessText(
+                            "官方预设供应商",
+                            color = colors.Text,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            modifier = Modifier.semantics { testTag = "settings-models-title" },
+                        )
+                    }
+
+                    // Codex segmented filter tabs + full-pill search & circular refresh
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            PresetFilterCategory.values().forEach { item ->
+                                val selected = item == category
+                                val tabInteraction = remember { MutableInteractionSource() }
+                                val tabHovered by tabInteraction.collectIsHoveredAsState()
+                                val tabBg = when {
+                                    selected -> colors.Text.copy(alpha = if (isDark) 0.10f else 0.07f)
+                                    tabHovered -> colors.HoverBackground
+                                    else -> Color.Transparent
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .height(28.dp)
+                                        .harnessPointer(true)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tabBg)
+                                        .hoverable(tabInteraction)
+                                        .clickable(
+                                            interactionSource = tabInteraction,
+                                            indication = null,
+                                            onClick = { onCategoryChange(item) },
+                                        )
+                                        .semantics(mergeDescendants = true) {
+                                            this.testTag = "preset-category-${item.id}"
+                                            this.selected = selected
+                                        }
+                                        .padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    HarnessText(
+                                        item.label,
+                                        color = if (selected) colors.Text else colors.TextMuted,
+                                        style = MaterialTheme.typography.bodySmall.copy(
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            fontWeight = FontWeight.Medium,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CodexPillSearchField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                placeholder = "搜索预设供应商...",
+                                testTag = "preset-directory-search",
+                            )
+                            CodexModelIconButton(
+                                onClick = onRefresh,
+                                contentDescription = "刷新预设供应商列表",
+                                enabled = !loading,
+                                size = ModelRowActionButtonSize,
+                                shape = RoundedCornerShape(8.dp),
+                                bordered = true,
+                                testTag = "preset-directory-refresh",
+                            ) { tint -> HarnessIcon(HarnessIconName.Refresh, tint = tint, size = ModelRowActionIconSize) }
+                        }
+                    }
+                }
+
+                when {
+                    loading -> HarnessText(
+                        "正在读取预设供应商目录…",
+                        color = colors.TextMuted,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    )
+                    !showOfficial && !showAggregator -> HarnessText(
+                        "没有匹配的预设供应商",
+                        color = colors.TextMuted,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                        modifier = Modifier.semantics { testTag = "preset-directory-empty" },
+                    )
+                    else -> {
+                        if (showOfficial) {
+                            PresetCategoryGridSection(
+                                title = "官方",
+                                items = officialList,
+                                twoColumns = !narrow,
+                                canAdd = canAdd,
+                                onSelect = onSelectPreset,
+                            )
+                        }
+                        if (showAggregator) {
+                            PresetCategoryGridSection(
+                                title = "聚合平台",
+                                items = aggregatorList,
+                                twoColumns = !narrow,
+                                canAdd = canAdd,
+                                onSelect = onSelectPreset,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetCategoryGridSection(
+    title: String,
+    items: List<ProviderPlugin>,
+    twoColumns: Boolean,
+    canAdd: Boolean,
+    onSelect: (ProviderPlugin) -> Unit,
+) {
+    val colors = HarnessTokens.Colors
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        HarnessText(
+            title,
+            color = colors.Text,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Medium,
+            ),
         )
+        HorizontalDivider(thickness = 1.dp, color = colors.BorderSubtle)
+        if (twoColumns) {
+            val rows = items.chunked(2)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                rows.forEach { rowItems ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                        PresetCardRow(rowItems[0], canAdd, onSelect, Modifier.weight(1f))
+                        if (rowItems.size > 1) {
+                            PresetCardRow(rowItems[1], canAdd, onSelect, Modifier.weight(1f))
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items.forEach { item ->
+                    PresetCardRow(item, canAdd, onSelect, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetCardRow(
+    plugin: ProviderPlugin,
+    canAdd: Boolean,
+    onSelect: (ProviderPlugin) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = HarnessTokens.Colors
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (hovered) colors.HoverBackground else Color.Transparent)
+            .hoverable(interaction)
+            .harnessPointer(canAdd)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = canAdd,
+                role = Role.Button,
+                onClick = { onSelect(plugin) },
+            )
+            .semantics { testTag = "preset-card-${plugin.id}" }
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.SurfaceSecondary)
+                    .border(0.5.dp, colors.BorderSubtle, RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                ProviderBrandIcon(vendorId = plugin.id, tint = colors.Text, size = 16.dp)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                HarnessText(
+                    plugin.name,
+                    color = colors.Text,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                HarnessText(
+                    plugin.description ?: plugin.endpoints.firstOrNull()?.label ?: plugin.id,
+                    color = colors.TextMuted,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        CodexModelIconButton(
+            onClick = { onSelect(plugin) },
+            contentDescription = "添加 ${plugin.name}",
+            enabled = canAdd,
+            size = 28.dp,
+            testTag = "preset-add-${plugin.id}",
+        ) { tint -> HarnessIcon(HarnessIconName.Plus, tint = tint, size = 16.dp) }
     }
 }

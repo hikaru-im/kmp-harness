@@ -29,8 +29,10 @@ public data class ProviderConfiguration(
                 "地址须为 HTTP(S) URL，且不能包含账号、查询参数或片段"
             }
         }
-        require(!credentialName.isNullOrBlank()) { "请填写凭据引用名称" }
-        require(validCredentialName(credentialName)) { "凭据名称格式无效" }
+        if (vendor != "ollama" || !credentialName.isNullOrBlank()) {
+            require(!credentialName.isNullOrBlank()) { "请填写凭据引用名称" }
+            require(validCredentialName(credentialName)) { "凭据名称格式无效" }
+        }
         listOf(requestTimeoutMillis, connectTimeoutMillis, socketTimeoutMillis, defaultContextWindow, defaultMaxTokens).forEach {
             require(it == null || it > 0) { "超时和模型容量须为正整数" }
         }
@@ -54,6 +56,9 @@ public data class ProviderPlugin(
     val connectionFields: List<ProviderConnectionField> = emptyList(),
     val supportsDiscovery: Boolean = false, val inferenceSupported: Boolean = false,
     val discoveryStatus: String? = null,
+    val apiKeyRequired: Boolean = true,
+    val category: String? = null,
+    val description: String? = null,
 )
 public data class ModelReasoningCapabilities(
     val modes: List<String> = emptyList(), val efforts: List<String> = emptyList(),
@@ -81,6 +86,24 @@ public sealed interface ModelReasoningConstraint {
         val requiresBudget: Boolean = false,
     ) : ModelReasoningConstraint
 }
+public data class ModelCapabilityOverride(
+    val contextWindow: Long? = null,
+    val maxOutputTokens: Long? = null,
+    val reasoningEfforts: List<String>? = null,
+    val reasoningBudgetCap: Long? = null,
+    val serviceTiers: List<String>? = null,
+    val toolCall: Boolean? = null,
+    val structuredOutput: Boolean? = null,
+    val temperatureSupported: Boolean? = null,
+    val interleaved: Boolean? = null,
+    val inputModalities: List<String>? = null,
+    val outputModalities: List<String>? = null,
+    val defaultTemperature: Double? = null,
+    val costInput: Double? = null,
+    val costOutput: Double? = null,
+    val costCacheWrite: Double? = null,
+    val costCacheRead: Double? = null,
+)
 public data class ProviderModel(
     val id: String, val name: String, val description: String? = null,
     val contextWindow: Long? = null, val maxTokens: Long? = null,
@@ -88,6 +111,7 @@ public data class ProviderModel(
     val reasoningCapabilities: ModelReasoningCapabilities? = null,
     val selectable: Boolean = true,
     val absentFromCatalog: Boolean = false,
+    val capabilities: ModelCapabilityOverride? = null,
 )
 public data class ConfigurableProvider(
     val id: String, val displayName: String, val configuration: ProviderConfiguration? = null,
@@ -102,6 +126,7 @@ public data class ConfigurableProvider(
     val disabledModelIds: Set<String> = emptySet(),
     val selectedModelId: String? = null,
     val catalogUpdatedAt: String? = null,
+    val enabled: Boolean = true,
 )
 public data class ModelSettingsSnapshot(
     val providers: List<ConfigurableProvider> = emptyList(),
@@ -126,6 +151,8 @@ public interface ModelSettingsBackend {
     public suspend fun remove(providerId: String, expectedRevision: Long)
     public suspend fun setCredential(name: String, value: String)
     public suspend fun setModelEnabled(providerId: String, modelId: String, enabled: Boolean, expectedRevision: Long): Unit = error("此 Host 暂不支持模型开关")
+    public suspend fun setProviderEnabled(providerId: String, enabled: Boolean, expectedRevision: Long): Unit = error("此 Host 暂不支持供应商开关")
+    public suspend fun saveModelCapabilities(providerId: String, modelId: String, override: ModelCapabilityOverride?, expectedRevision: Long): Unit = error("此 Host 暂不支持模型能力覆盖")
     public suspend fun selectModel(providerId: String, modelId: String, expectedRevision: Long): Unit = error("此 Host 暂不支持默认模型")
     public suspend fun retryApplication(): Unit = error("模型配置应用服务不可用")
     public suspend fun discoverModels(providerId: String, expectedRevision: Long): Unit = error("此 Host 暂不支持获取模型列表")

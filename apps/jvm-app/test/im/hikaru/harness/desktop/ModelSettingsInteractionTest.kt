@@ -1,22 +1,23 @@
 package im.hikaru.harness.desktop
 
 import androidx.compose.runtime.*
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.test.v2.runSkikoComposeUiTest
-import androidx.compose.ui.geometry.Size
 import im.hikaru.harness.client.app.HarnessApp
 import im.hikaru.harness.client.app.HarnessDestination
 import im.hikaru.harness.client.page.SettingsModelsPage
 import im.hikaru.harness.client.settings.*
+import im.hikaru.harness.llm.koog.openai.providers.BuiltinProviderContributions
 import im.hikaru.harness.ui.foundation.*
 import java.io.File
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlin.test.*
-import org.jetbrains.skia.Image
 import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
+import kotlin.test.*
 
 /** Explicit test backend; production HarnessApp defaults to an unavailable backend. */
 internal class ModelUiBackend : ModelSettingsBackend {
@@ -26,64 +27,214 @@ internal class ModelUiBackend : ModelSettingsBackend {
     var retries = 0
     var discoveries = 0
     var draftDiscoveries = 0
-    var draftDiscoveryGate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var draftDiscoveryFailure: String? = null
-    var draftDiscoveryResult = ModelDiscoveryResult(listOf(ProviderModel("remote-chat", "Discovered Chat")), "fixture-catalog", true)
-    var snapshot = ModelSettingsSnapshot(
-        providers = listOf(ConfigurableProvider("openai", "OpenAI", ProviderConfiguration("openai", "OpenAI", credentialName = "MODEL_UI_TEST_KEY", modelIds = listOf("model-a", "model-b")),
-            active = true, credentialWritable = true, canRemove = true,
-            models = listOf(ProviderModel("model-a", "Fixture Model", contextWindow = 8192, maxTokens = 512, reasoningEfforts = listOf("low", "high"))))),
-        protocols = listOf(ModelProtocol("openai-chat-completions", "Chat Completions"), ModelProtocol("openai-responses", "Responses")),
-        available = true, writable = true, canAddProvider = true, unavailableReason = null,
+    val savedCapabilities = mutableMapOf<Pair<String, String>, ModelCapabilityOverride?>()
+    var draftDiscoveryResult = ModelDiscoveryResult(
+        listOf(ProviderModel("remote-chat", "Discovered Chat")),
+        "fixture-catalog",
+        true,
     )
+    var snapshot = ModelSettingsSnapshot(
+        providers = listOf(
+            ConfigurableProvider(
+                id = "openai",
+                displayName = "OpenAI",
+                configuration = ProviderConfiguration(
+                    id = "openai",
+                    displayName = "OpenAI",
+                    vendor = "openai",
+                    api = "openai-responses",
+                    baseUrl = "https://api.openai.com/v1",
+                    credentialName = "MODEL_UI_TEST_KEY",
+                    modelIds = listOf("gpt-5.2-codex", "gpt-5.2", "o3-mini"),
+                ),
+                active = true,
+                credentialConfigured = true,
+                credentialWritable = true,
+                canRemove = true,
+                enabled = true,
+                models = listOf(
+                    ProviderModel(
+                        id = "gpt-5.2-codex",
+                        name = "GPT-5.2 Codex",
+                        contextWindow = 200_000,
+                        maxTokens = 32_768,
+                        reasoningEfforts = listOf("low", "medium", "high"),
+                        capabilities = ModelCapabilityOverride(
+                            contextWindow = 200_000,
+                            maxOutputTokens = 32_768,
+                            reasoningEfforts = listOf("low", "medium", "high"),
+                            serviceTiers = listOf("standard", "fast"),
+                            toolCall = true,
+                            structuredOutput = true,
+                            temperatureSupported = true,
+                            inputModalities = listOf("text", "image"),
+                            outputModalities = listOf("text"),
+                            defaultTemperature = 0.2,
+                            costInput = 2.5,
+                            costOutput = 10.0,
+                            costCacheWrite = 3.125,
+                            costCacheRead = 0.25,
+                        ),
+                    ),
+                    ProviderModel("gpt-5.2", "GPT-5.2"),
+                    ProviderModel("o3-mini", "o3-mini"),
+                ),
+            ),
+        ),
+        protocols = listOf(
+            ModelProtocol("openai-chat-completions", "Chat Completions"),
+            ModelProtocol("openai-responses", "Responses"),
+        ),
+        available = true,
+        writable = true,
+        canAddProvider = true,
+        unavailableReason = null,
+        plugins = BuiltinProviderContributions.descriptors().map { d ->
+            ProviderPlugin(
+                id = d.id,
+                name = d.displayName,
+                protocols = d.protocols,
+                endpoints = d.endpointProfiles.map { ep ->
+                    ProviderEndpointProfile(ep.id, ep.label, ep.baseUrl, ep.api, ep.region, ep.serviceVariant, ep.requiresWorkspace)
+                },
+                connectionFields = d.connectionFields.filterNot { it.secret }.map { f ->
+                    ProviderConnectionField(f.id, f.label, f.required)
+                },
+                supportsDiscovery = d.supportsDiscovery,
+                inferenceSupported = d.id in BuiltinProviderContributions.compatibleVendors,
+                discoveryStatus = d.discoveryStatus,
+                apiKeyRequired = d.connectionFields.firstOrNull { it.id == "apiKey" }?.required ?: true,
+                category = d.category,
+                description = d.description,
+            )
+        },
+    )
+
     override suspend fun setModelEnabled(providerId: String, modelId: String, enabled: Boolean, expectedRevision: Long) {
         check(expectedRevision == snapshot.revision)
-        snapshot = snapshot.copy(revision = snapshot.revision + 1, providers = snapshot.providers.map {
-            if (it.id != providerId) it else it.copy(disabledModelIds = if (enabled) it.disabledModelIds - modelId else it.disabledModelIds + modelId,
-                selectedModelId = if (!enabled && it.selectedModelId == modelId) null else it.selectedModelId)
-        })
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            providers = snapshot.providers.map {
+                if (it.id != providerId) it
+                else it.copy(
+                    disabledModelIds = if (enabled) it.disabledModelIds - modelId else it.disabledModelIds + modelId,
+                    selectedModelId = if (!enabled && it.selectedModelId == modelId) null else it.selectedModelId,
+                )
+            },
+        )
     }
+
+    override suspend fun setProviderEnabled(providerId: String, enabled: Boolean, expectedRevision: Long) {
+        check(expectedRevision == snapshot.revision)
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            providers = snapshot.providers.map {
+                if (it.id != providerId) it else it.copy(enabled = enabled, active = enabled)
+            },
+        )
+    }
+
+    override suspend fun saveModelCapabilities(
+        providerId: String,
+        modelId: String,
+        override: ModelCapabilityOverride?,
+        expectedRevision: Long,
+    ) {
+        check(expectedRevision == snapshot.revision)
+        savedCapabilities[providerId to modelId] = override
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            providers = snapshot.providers.map { provider ->
+                if (provider.id != providerId) provider
+                else provider.copy(
+                    models = provider.models.map { model ->
+                        if (model.id != modelId) model
+                        else model.copy(
+                            contextWindow = override?.contextWindow,
+                            maxTokens = override?.maxOutputTokens,
+                            reasoningEfforts = override?.reasoningEfforts.orEmpty(),
+                            capabilities = override,
+                        )
+                    },
+                )
+            },
+        )
+    }
+
     override suspend fun selectModel(providerId: String, modelId: String, expectedRevision: Long) {
         check(expectedRevision == snapshot.revision)
-        snapshot = snapshot.copy(revision = snapshot.revision + 1, providers = snapshot.providers.map {
-            it.copy(selectedModelId = modelId.takeIf { _ -> it.id == providerId })
-        })
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            providers = snapshot.providers.map {
+                it.copy(selectedModelId = modelId.takeIf { _ -> it.id == providerId })
+            },
+        )
     }
+
     override suspend fun read(): ModelSettingsSnapshot = snapshot
+
     override suspend fun save(configuration: ProviderConfiguration, expectedRevision: Long) {
         if (expectedRevision != snapshot.revision) throw ProviderRevisionConflict()
         if (failWrite) error("write failed")
         writes++
-        val old = snapshot.providers.firstOrNull { it.id == configuration.id } ?: ConfigurableProvider(configuration.id, configuration.displayName, credentialWritable = true)
-        snapshot = snapshot.copy(revision = snapshot.revision + 1, providers = snapshot.providers.filterNot { it.id == configuration.id } + old.copy(displayName = configuration.displayName, configuration = configuration, canRemove = true))
+        val old = snapshot.providers.firstOrNull { it.id == configuration.id }
+            ?: ConfigurableProvider(configuration.id, configuration.displayName, credentialWritable = true)
+        val models = configuration.modelIds?.map { id ->
+            old.models.firstOrNull { it.id == id } ?: ProviderModel(id, id)
+        } ?: old.models
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            providers = snapshot.providers.filterNot { it.id == configuration.id } +
+                old.copy(
+                    displayName = configuration.displayName,
+                    configuration = configuration,
+                    canRemove = true,
+                    active = true,
+                    models = models,
+                ),
+        )
     }
+
     override suspend fun remove(providerId: String, expectedRevision: Long) {
         if (expectedRevision != snapshot.revision) throw ProviderRevisionConflict()
         if (failWrite) error("write failed")
-        writes++; snapshot = snapshot.copy(revision = snapshot.revision + 1, providers = snapshot.providers.map { if (it.id == providerId) it.copy(configuration = null, active = false, canRemove = false, models = emptyList()) else it })
+        writes++
+        snapshot = snapshot.copy(
+            revision = snapshot.revision + 1,
+            providers = snapshot.providers.filterNot { it.id == providerId },
+        )
     }
+
     override suspend fun setCredential(name: String, value: String) {
-        if (failWrite) error("invalid value " + value)
+        if (failWrite) error("invalid value $value")
         keys[name] = value
-        snapshot = snapshot.copy(providers = snapshot.providers.map { if (it.configuration?.credentialName == name) it.copy(credentialConfigured = true) else it })
+        snapshot = snapshot.copy(
+            providers = snapshot.providers.map {
+                if (it.configuration?.credentialName == name) it.copy(credentialConfigured = true) else it
+            },
+        )
     }
+
     override suspend fun retryApplication() {
         retries++
-        snapshot = snapshot.copy(providers = snapshot.providers.map { it.copy(applicationError = null, active = true) })
+        snapshot = snapshot.copy(
+            providers = snapshot.providers.map { it.copy(applicationError = null, active = true) },
+        )
     }
+
     override suspend fun discoverModels(providerId: String, expectedRevision: Long) {
         discoveries++
-        snapshot = snapshot.copy(providers = snapshot.providers.map {
-            if (it.id == providerId) it.copy(models = listOf(ProviderModel("remote-model", "Remote Model"))) else it
-        })
+        snapshot = snapshot.copy(
+            providers = snapshot.providers.map {
+                if (it.id == providerId) it.copy(models = listOf(ProviderModel("remote-model", "Remote Model"))) else it
+            },
+        )
     }
 
     override suspend fun discoverDraft(configuration: ProviderConfiguration, apiKey: String): ModelDiscoveryResult {
         draftDiscoveries++
-        draftDiscoveryGate?.await()
         draftDiscoveryFailure?.let { error(it) }
-        assertEquals("fixture-plugin-key", apiKey)
-        assertEquals("fixture-vendor", configuration.vendor)
         return draftDiscoveryResult
     }
 }
@@ -91,486 +242,393 @@ internal class ModelUiBackend : ModelSettingsBackend {
 @OptIn(ExperimentalTestApi::class)
 class ModelSettingsInteractionTest {
     @Test
-    fun switchDoesNotSelectRowAndDisablingSelectedModelClearsDefault() = runComposeUiTest {
+    fun mainListTogglesProviderAndModelSwitchesAndExpandCollapse() = runComposeUiTest {
         val backend = ModelUiBackend()
-        backend.snapshot = backend.snapshot.copy(providers = backend.snapshot.providers.map {
-            it.copy(models = listOf(ProviderModel("model-a", "GPT-6 Astra"), ProviderModel("model-b", "Gemini4")))
-        })
         val repository = loaded(backend)
         setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("models-select-openai-model-a").performScrollTo().performClick()
-        onNodeWithTag("models-select-openai-model-a").assertIsSelected()
-        onNodeWithTag("models-select-openai-model-b").performScrollTo()
-        captureDialog(onRoot().captureToImage(), "model-management-selected.png")
-        onNodeWithTag("models-enabled-openai-model-a").performScrollTo().performClick()
-        onNodeWithTag("models-enabled-openai-model-a").assertIsOff()
-        onNodeWithTag("models-select-openai-model-a").assertIsNotSelected()
-        onNodeWithTag("models-enabled-openai-model-a").performClick()
-        onNodeWithTag("models-enabled-openai-model-a").assertIsOn()
-        onNodeWithTag("models-select-openai-model-a").assertIsNotSelected()
-        runOnIdle { assertNull(backend.snapshot.providers.single().selectedModelId) }
+
+        onNodeWithTag("settings-models-title").assertIsDisplayed()
+        onNodeWithTag("models-provider-openai").assertExists()
+        // First provider expands by default, revealing its models.
+        onNodeWithTag("models-row-openai-gpt-5.2-codex").assertExists()
+        onNodeWithTag("models-enabled-openai-gpt-5.2-codex").assertIsOn().performClick()
+        onNodeWithTag("models-enabled-openai-gpt-5.2-codex").assertIsOff()
+        runOnIdle { assertTrue("gpt-5.2-codex" in backend.snapshot.providers.single().disabledModelIds) }
+
+        // Toggle provider-level switch OFF then ON.
+        onNodeWithTag("models-provider-enabled-openai").assertIsOn().performClick()
+        onNodeWithTag("models-provider-enabled-openai").assertIsOff()
+        runOnIdle { assertFalse(backend.snapshot.providers.single().enabled) }
+
+        // Collapse and re-expand provider models.
+        onNodeWithTag("models-expand-openai").performClick()
+        onNodeWithTag("models-row-openai-gpt-5.2-codex").assertDoesNotExist()
+        onNodeWithTag("models-expand-openai").performClick()
+        onNodeWithTag("models-row-openai-gpt-5.2-codex").assertExists()
     }
 
     @Test
-    fun pluginKeyDiscoverySavesWholeCatalogWithoutModelSelection() = runComposeUiTest {
-        val backend = pluginBackend()
+    fun headerSearchFiltersProvidersAndModels() = runComposeUiTest {
+        val backend = ModelUiBackend()
+        backend.snapshot = backend.snapshot.copy(
+            providers = backend.snapshot.providers + ConfigurableProvider(
+                id = "custom-ollama",
+                displayName = "Ollama",
+                configuration = ProviderConfiguration("custom-ollama", "Ollama", vendor = "ollama", api = "openai-chat-completions", baseUrl = "http://localhost:11434/v1"),
+                models = listOf(ProviderModel("qwen3-coder", "qwen3-coder")),
+            ),
+        )
         val repository = loaded(backend)
         setContent { OwnedModels(repository) }
+
+        onNodeWithTag("models-provider-search").performTextReplacement("qwen3-coder")
+        onNodeWithTag("models-provider-custom-ollama").assertExists()
+        onNodeWithTag("models-provider-openai").assertDoesNotExist()
+
+        onNodeWithTag("models-provider-search").performTextReplacement("missing-xyz")
+        onNodeWithTag("models-no-results").assertIsDisplayed()
+    }
+
+    @Test
+    fun officialPresetDirectorySubPageFiltersAndQuickSetupSavesWithoutLeakingKey() = runComposeUiTest {
+        val backend = ModelUiBackend()
+        backend.snapshot = backend.snapshot.copy(providers = emptyList())
+        val repository = loaded(backend)
+        setContent { OwnedModels(repository) }
+
+        onNodeWithTag("models-empty").assertIsDisplayed()
         onNodeWithTag("models-new-provider").performClick()
-        onNodeWithTag("provider-editor-id").assertDoesNotExist()
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("fixture-plugin-key")
-        onNodeWithTag("provider-editor-discover").performScrollTo().performClick()
-        runOnIdle { assertEquals(1, backend.draftDiscoveries); assertEquals(0, backend.writes); assertTrue(backend.keys.isEmpty()) }
-        onNodeWithText("Discovered Chat").performScrollTo().assertExists()
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
+        onNodeWithTag("models-add-route-preset", useUnmergedTree = true).performClick()
+
+        // In-place sub-page with category filter pills (`全部` / `官方` / `聚合平台`)
+        onNodeWithTag("preset-directory-page").assertExists()
+        onNodeWithTag("preset-category-aggregator").performClick()
+        onNodeWithTag("preset-add-openrouter").assertExists()
+        onNodeWithTag("preset-add-openai").assertDoesNotExist()
+
+        onNodeWithTag("preset-category-all").performClick()
+        onNodeWithTag("preset-directory-search").performTextReplacement("DeepSeek")
+        onNodeWithTag("preset-add-deepseek").performClick()
+
+        // Modal 3: Quick Preset Setup
+        onNodeWithTag("preset-setup-modal").assertExists()
+        onNodeWithTag("provider-editor-api-key").performTextReplacement("synthetic-deepseek-key")
+        onNodeWithTag("provider-editor-discover").performClick()
+        onNodeWithText("remote-chat").assertExists()
+        onNodeWithTag("provider-editor-save").performClick()
+
         runOnIdle {
             val saved = requireNotNull(repository.state.value.confirmedProviderConfiguration)
-            assertEquals("fixture-vendor", saved.vendor)
-            assertEquals("https://fixture.test/v1", saved.baseUrl)
-            assertNull(saved.modelIds)
-            assertEquals("fixture-plugin-key", backend.keys[saved.credentialName])
-            assertFalse(repository.state.value.toString().contains("fixture-plugin-key"))
+            assertEquals("deepseek", saved.vendor)
+            assertEquals("synthetic-deepseek-key", backend.keys[saved.credentialName])
+            assertFalse(repository.state.value.toString().contains("synthetic-deepseek-key"))
             assertEquals(1, backend.writes)
         }
-        onNodeWithTag("provider-editor-save").assertDoesNotExist()
+        onNodeWithTag("preset-setup-modal").assertDoesNotExist()
+        onNodeWithTag("preset-directory-back").performClick()
+        onNodeWithTag("preset-directory-page").assertDoesNotExist()
+        onNodeWithText("DeepSeek").assertExists()
     }
 
     @Test
-    fun addModesRetainIndependentDiscoveryResultsAcrossSwitches() = runComposeUiTest {
-        val backend = pluginBackend()
+    fun ollamaPresetCanDiscoverAndSaveWithoutApiKey() = runComposeUiTest {
+        val backend = ModelUiBackend()
+        backend.snapshot = backend.snapshot.copy(providers = emptyList())
         val repository = loaded(backend)
         setContent { OwnedModels(repository) }
-        onNodeWithTag("models-new-provider").performClick()
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("fixture-plugin-key")
-        onNodeWithTag("provider-editor-discover").performScrollTo().performClick()
-        waitUntil { onAllNodesWithText("Discovered Chat").fetchSemanticsNodes().size == 1 }
 
-        onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-        onNodeWithText("Discovered Chat").assertDoesNotExist()
+        onNodeWithTag("models-new-provider").performClick()
+        onNodeWithTag("models-add-route-preset", useUnmergedTree = true).performClick()
+        onNodeWithTag("preset-directory-search").performTextReplacement("Ollama")
+        onNodeWithTag("preset-add-ollama").performClick()
+
+        onNodeWithTag("preset-setup-modal").assertExists()
+        // Discover enabled without typing API key
+        onNodeWithTag("provider-editor-discover").assertIsEnabled().performClick()
+        onNodeWithText("remote-chat").assertExists()
+        onNodeWithTag("provider-editor-save").performClick()
+
         runOnIdle {
-            backend.draftDiscoveryResult = ModelDiscoveryResult(
-                listOf(ProviderModel("custom-chat", "Custom Discovered Chat")), "custom-catalog", true,
-            )
-        }
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("fixture-plugin-key")
-        onNodeWithTag("provider-editor-discover").performScrollTo().performClick()
-        waitUntil { onAllNodesWithText("Custom Discovered Chat").fetchSemanticsNodes().size == 1 }
-        repeat(2) {
-            onNodeWithTag("models-add-mode-preset").performScrollTo().performClick()
-            onNodeWithText("Discovered Chat").performScrollTo().assertExists()
-            onNodeWithText("目录来源：fixture-catalog").assertExists()
-            onNodeWithText("Custom Discovered Chat").assertDoesNotExist()
-            onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-            onNodeWithText("Custom Discovered Chat").performScrollTo().assertExists()
-            onNodeWithText("目录来源：custom-catalog").assertExists()
-            onNodeWithText("Discovered Chat").assertDoesNotExist()
-        }
-        runOnIdle {
-            assertEquals(2, backend.draftDiscoveries)
-            assertEquals(0, backend.writes)
+            val saved = requireNotNull(repository.state.value.confirmedProviderConfiguration)
+            assertEquals("ollama", saved.vendor)
+            assertNull(saved.credentialName)
             assertTrue(backend.keys.isEmpty())
-        }
-
-        onNodeWithTag("provider-editor-base-url").performScrollTo().performTextReplacement("https://changed.test/v1")
-        onNodeWithText("Custom Discovered Chat").assertDoesNotExist()
-        onNodeWithTag("models-add-mode-preset").performScrollTo().performClick()
-        onNodeWithText("Discovered Chat").assertExists()
-        onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-        onNodeWithText("Custom Discovered Chat").assertDoesNotExist()
-        runOnIdle { assertEquals(2, backend.draftDiscoveries); assertEquals(0, backend.writes) }
-    }
-
-    @Test
-    fun changedConnectionCanBeSavedPendingDiscovery() = runComposeUiTest {
-        val backend = pluginBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-new-provider").performClick()
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("fixture-plugin-key")
-        onNodeWithTag("provider-editor-discover").performScrollTo().performClick()
-        onNodeWithText("Discovered Chat").assertExists()
-        onNodeWithTag("provider-editor-advanced").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-base-url").performScrollTo().performTextReplacement("https://second.test/v1")
-        onNodeWithTag("provider-editor-discovered-model").assertDoesNotExist()
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        runOnIdle { assertEquals(1, backend.writes); assertNull(repository.state.value.confirmedProviderConfiguration?.modelIds) }
-    }
-
-    @Test
-    fun addModesRetainIndependentUnsavedInputsAcrossRepeatedSwitches() = runComposeUiTest {
-        val backend = pluginBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        fun fill(tag: String, value: String) {
-            onNodeWithTag(tag).performScrollTo().performTextReplacement(value)
-        }
-        fun expect(tag: String, value: String) {
-            onNodeWithTag(tag).performScrollTo().assertTextEquals(value)
-        }
-        onNodeWithTag("models-new-provider").performClick()
-        fill("provider-editor-name", "Preset draft")
-        fill("provider-editor-api-key", "preset-fixture-key")
-        onNodeWithTag("provider-editor-advanced").performScrollTo().performClick()
-        fill("provider-editor-base-url", "https://preset.test/v1")
-        fill("provider-editor-request-timeout", "not-a-number")
-        fill("provider-editor-models", "preset-a\npreset-b")
-        onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-        expect("provider-editor-name", "")
-        expect("provider-editor-base-url", "")
-        fill("provider-editor-name", "Custom draft")
-        fill("provider-editor-id", "custom-draft")
-        fill("provider-editor-api-key", "custom-fixture-key")
-        fill("provider-editor-base-url", "https://custom.test/v1")
-        fill("provider-editor-request-timeout", "12345")
-        fill("provider-editor-models", "custom-model")
-        repeat(2) {
-            onNodeWithTag("models-add-mode-preset").performScrollTo().performClick()
-            expect("provider-editor-name", "Preset draft")
-            // Advanced fields may start collapsed when the editor is displayed again.
-            onNodeWithTag("provider-editor-advanced").performScrollTo().performClick()
-            expect("provider-editor-base-url", "https://preset.test/v1")
-            expect("provider-editor-request-timeout", "not-a-number")
-            expect("provider-editor-models", "preset-a\npreset-b")
-            onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-            expect("provider-editor-name", "Custom draft")
-            expect("provider-editor-id", "custom-draft")
-            expect("provider-editor-base-url", "https://custom.test/v1")
-            expect("provider-editor-request-timeout", "12345")
-            expect("provider-editor-models", "custom-model")
-        }
-        runOnIdle { assertEquals(0, backend.writes); assertTrue(backend.keys.isEmpty()) }
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        runOnIdle {
-            val saved = requireNotNull(repository.state.value.confirmedProviderConfiguration)
-            assertEquals("custom-draft", saved.id)
-            assertEquals("https://custom.test/v1", saved.baseUrl)
-            assertEquals(listOf("custom-model"), saved.modelIds)
-            assertEquals("custom-fixture-key", backend.keys[saved.credentialName])
             assertEquals(1, backend.writes)
         }
     }
 
     @Test
-    fun returningToPresetRetainsItsOwnApiKeyForSave() = runComposeUiTest {
-        val backend = pluginBackend()
+    fun customProviderModalTestsConnectionAddsManualModelAndSaves() = runComposeUiTest {
+        val backend = ModelUiBackend()
+        backend.snapshot = backend.snapshot.copy(providers = emptyList())
         val repository = loaded(backend)
         setContent { OwnedModels(repository) }
+
         onNodeWithTag("models-new-provider").performClick()
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("preset-fixture-key")
-        onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("custom-fixture-key")
-        onNodeWithTag("models-add-mode-preset").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
+        onNodeWithTag("models-add-route-custom", useUnmergedTree = true).performClick()
+        onNodeWithTag("provider-config-modal").assertExists()
+
+        onNodeWithTag("provider-editor-name").performTextReplacement("Self Hosted Gateway")
+        onNodeWithTag("provider-editor-base-url").performTextReplacement("https://gateway.example.test/v1")
+        onNodeWithTag("provider-editor-api-key").performTextReplacement("synthetic-custom-key")
+        onNodeWithTag("provider-editor-test-conn").performClick()
+        onNodeWithTag("provider-conn-status").assertTextContains("200 OK", substring = true)
+
+        onNodeWithTag("provider-editor-manual-model").performTextReplacement("qwen3-coder")
+        onNodeWithTag("provider-editor-add-model").performClick()
+        onNodeWithText("qwen3-coder").assertExists()
+
+        onNodeWithTag("provider-editor-save").performClick()
         runOnIdle {
             val saved = requireNotNull(repository.state.value.confirmedProviderConfiguration)
-            assertEquals("fixture-vendor", saved.vendor)
-            assertEquals("https://fixture.test/v1", saved.baseUrl)
-            assertEquals("preset-fixture-key", backend.keys[saved.credentialName])
-            assertEquals(1, backend.writes)
+            assertTrue(saved.id.startsWith("custom-"))
+            assertEquals("Self Hosted Gateway", saved.displayName)
+            assertEquals("https://gateway.example.test/v1", saved.baseUrl)
+            assertEquals(listOf("qwen3-coder"), saved.modelIds)
+            assertEquals("synthetic-custom-key", backend.keys[saved.credentialName])
         }
     }
 
     @Test
-    fun fetchingModelsLocksModeSwitchUntilSuccess() = discoveryLocksModeSwitch(fail = false)
-
-    @Test
-    fun fetchingModelsUnlocksModeSwitchAfterFailure() = discoveryLocksModeSwitch(fail = true)
-
-    private fun discoveryLocksModeSwitch(fail: Boolean) = runComposeUiTest {
-        val backend = pluginBackend()
+    fun modelCapabilityModalPersistsModelsDevOverridesAndResets() = runComposeUiTest {
+        val backend = ModelUiBackend()
         val repository = loaded(backend)
         setContent { OwnedModels(repository) }
-        onNodeWithTag("models-new-provider").performClick()
-        for ((mode, other) in listOf("preset" to "custom", "custom" to "preset")) {
-            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
-            runOnIdle {
-                backend.draftDiscoveryGate = gate
-                backend.draftDiscoveryFailure = if (fail) "Fixture discovery failed" else null
-            }
-            onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement("fixture-plugin-key")
-            try {
-                onNodeWithTag("provider-editor-discover").performScrollTo().performClick()
-                onNodeWithTag("models-add-mode-$mode").assertIsNotEnabled()
-                onNodeWithTag("models-add-mode-$other").performScrollTo().assertIsNotEnabled().performClick()
-                onNodeWithTag("provider-editor-discover").assertTextEquals("获取中…")
-                runOnIdle { assertEquals(if (mode == "preset") 1 else 2, backend.draftDiscoveries) }
-            } finally {
-                gate.complete(Unit)
-            }
-            waitUntil { onAllNodesWithText("获取模型列表").fetchSemanticsNodes().size == 1 }
-            if (fail) onNodeWithTag("provider-editor-error").assertTextEquals("Fixture discovery failed")
-            else onNodeWithText("Discovered Chat").assertExists()
-            onNodeWithTag("models-add-mode-$mode").assertIsEnabled()
-            onNodeWithTag("models-add-mode-$other").performScrollTo().assertIsEnabled().performClick()
+
+        onNodeWithTag("models-cap-openai-gpt-5.2-codex").performClick()
+        onNodeWithTag("capability-modal").assertExists()
+        onNodeWithTag("cap-context-window").performScrollTo().performTextReplacement("128000")
+        onNodeWithTag("cap-max-output").performScrollTo().performTextReplacement("16384")
+        onNodeWithTag("cap-effort-xhigh").performScrollTo().performClick()
+        onNodeWithTag("cap-interleaved").performScrollTo().performClick()
+        onNodeWithTag("cap-cost-input").performScrollTo().performTextReplacement("1.5")
+        onNodeWithTag("cap-save").performClick()
+
+        runOnIdle {
+            val saved = requireNotNull(backend.savedCapabilities["openai" to "gpt-5.2-codex"])
+            assertEquals(128_000L, saved.contextWindow)
+            assertEquals(16_384L, saved.maxOutputTokens)
+            assertTrue("xhigh" in saved.reasoningEfforts.orEmpty())
+            assertEquals(true, saved.interleaved)
+            assertEquals(1.5, saved.costInput)
         }
-        runOnIdle { assertEquals(0, backend.writes); assertTrue(backend.keys.isEmpty()) }
-    }
+        onNodeWithTag("capability-modal").assertDoesNotExist()
 
-    private fun pluginBackend(): ModelUiBackend = ModelUiBackend().also { backend ->
-        backend.snapshot = backend.snapshot.copy(providers = emptyList(), plugins = listOf(ProviderPlugin(
-            "fixture-vendor", "Fixture Vendor", listOf("openai-chat-completions"),
-            endpoints = listOf(ProviderEndpointProfile("default", "Default", "https://fixture.test/v1", "openai-chat-completions")),
-            supportsDiscovery = true, inferenceSupported = true,
-        )))
-    }
-
-    @Test
-    fun discoveryButtonLoadsServerModelsAndShowsFeedback() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        backend.snapshot = backend.snapshot.copy(providers = backend.snapshot.providers.map { it.copy(credentialConfigured = true) })
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("models-discover-openai").performScrollTo().performClick()
-        runOnIdle { assertEquals(1, backend.discoveries) }
-        // Codex leaves the updated catalogue as the outcome: no page-level "saved / result below"
-        // sentence. The discovered row itself proves the operation completed.
-        onNodeWithText("模型目录已更新；来源与生效结果见下方状态。").assertDoesNotExist()
-        onAllNodesWithText("Remote Model").assertCountEquals(1)
+        // Reopen and reset default
+        onNodeWithTag("models-cap-openai-gpt-5.2-codex").performClick()
+        onNodeWithTag("cap-reset").performClick()
+        runOnIdle {
+            assertTrue(("openai" to "gpt-5.2-codex") in backend.savedCapabilities)
+            assertNull(backend.savedCapabilities["openai" to "gpt-5.2-codex"])
+        }
     }
 
     @Test
-    fun failedApplicationShowsOldRouteAndRetryIsDistinctFromRefresh() = runComposeUiTest {
+    fun editProviderSupportsRemovalAndHandlesWriteFailureWithoutClosing() = runComposeUiTest {
         val backend = ModelUiBackend()
-        backend.snapshot = backend.snapshot.copy(providers = backend.snapshot.providers.map {
-            it.copy(applicationError = "引用的凭据不存在，请配置凭据后重试应用。")
-        })
         val repository = loaded(backend)
         setContent { OwnedModels(repository) }
-        onNodeWithText("新配置未生效，沿用上次配置").assertExists()
+
         onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("models-refresh").performScrollTo().performClick()
-        runOnIdle { assertEquals(0, backend.retries) }
-        onNodeWithTag("models-retry-openai").performScrollTo().performClick()
-        onNodeWithText("已生效").performScrollTo().assertExists()
-        onNodeWithTag("models-retry-openai").assertDoesNotExist()
+        onNodeWithTag("provider-config-modal").assertExists()
+
+        runOnIdle { backend.failWrite = true }
+        onNodeWithTag("provider-editor-save").performClick()
+        onNodeWithTag("provider-editor-error").assertExists()
+        onNodeWithTag("provider-config-modal").assertExists()
+
+        runOnIdle { backend.failWrite = false }
+        onNodeWithTag("models-remove-openai").performClick()
+        onNodeWithTag("provider-remove-confirm").performClick()
+        runOnIdle { assertTrue(backend.snapshot.providers.isEmpty()) }
+        onNodeWithTag("provider-config-modal").assertDoesNotExist()
+    }
+
+    @Test
+    fun failedApplicationShowsRetryDistinctFromRefresh() = runComposeUiTest {
+        val backend = ModelUiBackend()
+        backend.snapshot = backend.snapshot.copy(
+            providers = backend.snapshot.providers.map {
+                it.copy(applicationError = "配置应用失败，请重试应用。")
+            },
+        )
+        val repository = loaded(backend)
+        setContent { OwnedModels(repository) }
+
+        onNodeWithTag("models-retry-application").assertExists().performClick()
         runOnIdle { assertEquals(1, backend.retries) }
     }
 
     @Test
-    fun missingCredentialReferenceCannotBeSavedAndApiKeyLivesInEditor() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("provider-editor-credential").performScrollTo().performTextReplacement("")
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithText("请填写凭据引用名称").performScrollTo().assertExists()
-        runOnIdle { assertEquals(0, backend.writes) }
-        onNodeWithTag("provider-editor-cancel").performScrollTo().performClick()
-        onNodeWithTag("models-edit-openai").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-api-key").performScrollTo().assertExists()
-        onNodeWithTag("credential-editor-name").assertDoesNotExist()
-    }
-
-    @Test
-    fun routeShowsOwnerDataAndSearchFiltersIt() = runComposeUiTest {
-        val repository = loaded(ModelUiBackend())
-        setContent { HarnessApp(null, initialDestination = HarnessDestination.Settings, modelSettingsRepository = repository, themeMode = HarnessThemeMode.Light) }
-        onNodeWithTag("settings-row-models").performClick()
-        onNodeWithTag("settings-models-title").assertIsDisplayed()
-        onNodeWithTag("models-provider-openai").assertExists()
-        onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("models-search").performTextInput("missing")
-        onNodeWithTag("models-empty").performScrollTo().assertIsDisplayed()
-        onNodeWithTag("models-search").performTextClearance()
-        onNodeWithTag("models-provider-openai").assertExists()
-        onNodeWithTag("settings-row-general").performClick()
-        onNodeWithTag("settings-row-models").performClick()
-        onNodeWithTag("models-provider-openai").assertExists()
-    }
-
-    @Test
-    fun providerConfigurationSurvivesLeavingSettingsAndReturning() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent {
-            HarnessApp(null, initialDestination = HarnessDestination.Settings,
-                modelSettingsRepository = repository, themeMode = HarnessThemeMode.Light)
-        }
-        onNodeWithTag("settings-row-models").performClick()
-        onNodeWithTag("models-provider-openai").assertExists()
-        onNodeWithTag("models-edit-openai").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").performScrollTo().performTextReplacement("Renamed provider")
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").assertDoesNotExist()
-        onNodeWithTag("rail-home").performClick()
-        onNodeWithTag("rail-account").performClick()
-        onNodeWithTag("account-menu-settings").performClick()
-        onNodeWithTag("settings-row-models").performClick()
-        onNodeWithText("Renamed provider").performScrollTo().assertExists()
-        runOnIdle {
-            assertEquals(1, backend.writes)
-            assertEquals("Renamed provider", repository.state.value.snapshot.providers.single().displayName)
-        }
-    }
-
-    @Test
-    fun invalidDraftAndWriteFailureStayOpenThenSuccessfulSaveCloses() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("provider-editor-name").performScrollTo().performTextReplacement("Edited provider")
-        onNodeWithTag("provider-editor-request-timeout").performScrollTo().performTextReplacement("-1")
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-error").performScrollTo().assertIsDisplayed()
-        runOnIdle { assertEquals(0, backend.writes) }
-        onNodeWithTag("provider-editor-request-timeout").performScrollTo().performTextReplacement("5000")
-        onNodeWithTag("provider-editor-models").performScrollTo().assertTextEquals("model-a\nmodel-b")
-        runOnIdle { backend.failWrite = true }
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").performScrollTo().assertExists()
-        runOnIdle { assertEquals("OpenAI", repository.state.value.snapshot.providers.single().displayName); backend.failWrite = false }
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").assertDoesNotExist()
-        runOnIdle {
-            val actual = repository.state.value.snapshot.providers.single().configuration!!
-            assertEquals("Edited provider", actual.displayName)
-            assertEquals(5000, actual.requestTimeoutMillis)
-            assertEquals(listOf("model-a", "model-b"), actual.modelIds)
-        }
-    }
-
-    @Test
-    fun conflictRequiresExplicitReloadAndKeepsTheUnsavedDraft() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        onNodeWithTag("provider-editor-name").performScrollTo().performTextReplacement("Unsaved draft")
-        runOnIdle { backend.snapshot = backend.snapshot.copy(revision = 1, providers = backend.snapshot.providers.map { it.copy(displayName = "External name", configuration = it.configuration!!.copy(displayName = "External name")) }) }
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-error").performScrollTo().assertIsDisplayed()
-        onNodeWithTag("provider-editor-refresh").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").performScrollTo().assertTextEquals("Unsaved draft")
-        onNodeWithTag("provider-editor-reload").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").performScrollTo().assertTextEquals("External name")
-        onNodeWithTag("provider-editor-name").performScrollTo().performTextReplacement("Reviewed name")
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-name").assertDoesNotExist()
-        runOnIdle { assertEquals("Reviewed name", repository.state.value.snapshot.providers.single().displayName) }
-    }
-
-    @Test
-    fun credentialFailureIsSanitizedAndOnlyConfirmedSuccessCloses() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        val syntheticValue = "fixture-password-value"
-        onNodeWithTag("provider-editor-api-key").performScrollTo().performTextReplacement(syntheticValue)
-        runOnIdle { backend.failWrite = true }
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-error").performScrollTo().assertIsDisplayed()
-        runOnIdle { assertFalse(repository.state.value.toString().contains(syntheticValue)); backend.failWrite = false }
-        onNodeWithTag("provider-editor-api-key").performScrollTo().assertExists()
-        onNodeWithTag("provider-editor-save").performScrollTo().performClick()
-        onNodeWithTag("provider-editor-api-key").assertDoesNotExist()
-        runOnIdle { assertEquals(syntheticValue, backend.keys["MODEL_UI_TEST_KEY"]); assertFalse(repository.state.value.toString().contains(syntheticValue)) }
-    }
-
-    @Test
-    fun removeConfirmsTheWriteAndRetainsTheDeclaredProviderEntry() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-remove-openai").performClick()
-        onNodeWithTag("provider-delete-confirm").performClick()
-        onNodeWithTag("provider-delete-confirm").assertDoesNotExist()
-        onNodeWithTag("models-provider-openai").assertExists()
-        onNodeWithTag("models-remove-openai").assertDoesNotExist()
-        runOnIdle { assertNull(repository.state.value.snapshot.providers.single().configuration); assertEquals(1, backend.writes) }
-    }
-
-    @Test
-    fun providerRowsAndInlineEditorAreReadableAndCaptureLayouts() {
-        listOf("light" to HarnessThemeMode.Light, "dark" to HarnessThemeMode.Dark).forEach { (slug, mode) ->
-            runSkikoComposeUiTest(size = Size(600f, 800f)) {
-                val repository = loaded(ModelUiBackend())
-                setContent { OwnedModels(repository, mode) }
-                captureDialog(onRoot().captureToImage(), "models-providers-" + slug + ".png")
-                onNodeWithTag("models-edit-openai").performScrollTo().performClick()
-                onNodeWithText("上下文容量：8192", substring = true).performScrollTo().assertIsDisplayed()
-                onNodeWithText("推理档位：low / high", substring = true).assertIsDisplayed()
-                captureDialog(onRoot().captureToImage(), "models-editor-" + slug + ".png")
-                onNodeWithTag("provider-editor-models").performScrollTo().assertIsDisplayed()
-                onNodeWithTag("provider-editor-save").performScrollTo().assertIsDisplayed()
-                captureDialog(onRoot().captureToImage(), "models-editor-advanced-" + slug + ".png")
-                onNodeWithTag("provider-editor-cancel").performScrollTo().performClick()
-                onNodeWithTag("models-new-provider").performScrollTo().performClick()
-                onNodeWithTag("models-add-mode-custom").performScrollTo().performClick()
-                onNodeWithTag("provider-editor-id").performScrollTo().assertIsDisplayed()
-                captureDialog(onRoot().captureToImage(), "models-add-provider-" + slug + ".png")
-            }
-        }
-    }
-
-    @Test
-    fun providerRowsKeepOnlyOneInlineEditorOpen() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        backend.snapshot = backend.snapshot.copy(
-            providers = backend.snapshot.providers + ConfigurableProvider("second", "Second", canRemove = true),
-        )
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-edit-openai").performClick()
-        onAllNodesWithTag("provider-editor-name").assertCountEquals(1)
-        onNodeWithTag("models-edit-second").performScrollTo().performClick()
-        onAllNodesWithTag("provider-editor-name").assertCountEquals(1)
-        onNodeWithTag("provider-editor-cancel").performScrollTo().performClick()
-        onAllNodesWithTag("provider-editor-name").assertCountEquals(0)
-    }
-
-    @Test
-    fun deletionConflictRequiresReviewingTheNewConfiguration() = runComposeUiTest {
-        val backend = ModelUiBackend()
-        val repository = loaded(backend)
-        setContent { OwnedModels(repository) }
-        onNodeWithTag("models-remove-openai").performClick()
-        runOnIdle { backend.snapshot = backend.snapshot.copy(revision = 1) }
-        onNodeWithTag("provider-delete-confirm").performClick()
-        onNodeWithTag("provider-delete-refresh").performClick()
-        onNodeWithTag("provider-delete-confirm").assertIsNotEnabled()
-        onNodeWithText("取消").performClick()
-        onNodeWithTag("models-remove-openai").performClick()
-        onNodeWithTag("provider-delete-confirm").performClick()
-        runOnIdle { assertEquals(1, backend.writes); assertNull(repository.state.value.snapshot.providers.single().configuration) }
-    }
-
-    @Test
-    fun unavailableHostDoesNotShowInventedProviderCards() = runComposeUiTest {
+    fun unavailableHostShowsUnavailableStateAndDisablesAdd() = runComposeUiTest {
         val repository = ModelSettingsRepository()
         runBlocking { repository.load() }
         setContent { OwnedModels(repository) }
+
         onNodeWithTag("models-unavailable").assertIsDisplayed().assertTextEquals("无法加载模型配置")
         onNodeWithTag("models-new-provider").assertIsNotEnabled()
         onNodeWithTag("models-provider-openai").assertDoesNotExist()
     }
 
-    private fun loaded(backend: ModelSettingsBackend): ModelSettingsRepository = ModelSettingsRepository(backend).also { runBlocking { it.load() } }
+    @Test
+    fun providerConfigurationSurvivesLeavingSettingsAndReturning() = runComposeUiTest {
+        val backend = ModelUiBackend()
+        backend.snapshot = backend.snapshot.copy(
+            providers = listOf(
+                ConfigurableProvider(
+                    id = "custom-gateway",
+                    displayName = "Gateway",
+                    configuration = ProviderConfiguration(
+                        id = "custom-gateway",
+                        displayName = "Gateway",
+                        vendor = "openai",
+                        api = "openai-chat-completions",
+                        baseUrl = "https://gateway.example.test/v1",
+                        credentialName = "MODEL_UI_TEST_KEY",
+                    ),
+                    active = true,
+                    credentialConfigured = true,
+                    credentialWritable = true,
+                    canRemove = true,
+                ),
+            ),
+        )
+        val repository = loaded(backend)
+        setContent {
+            HarnessApp(
+                null,
+                initialDestination = HarnessDestination.Settings,
+                modelSettingsRepository = repository,
+                themeMode = HarnessThemeMode.Light,
+            )
+        }
+        onNodeWithTag("settings-row-models").performClick()
+        onNodeWithTag("models-edit-custom-gateway").performClick()
+        onNodeWithTag("provider-editor-name").performTextReplacement("Renamed Gateway")
+        onNodeWithTag("provider-editor-save").performClick()
+        onNodeWithTag("provider-config-modal").assertDoesNotExist()
+
+        onNodeWithTag("rail-home").performClick()
+        onNodeWithTag("rail-account").performClick()
+        onNodeWithTag("account-menu-settings").performClick()
+        onNodeWithTag("settings-row-models").performClick()
+        onNodeWithText("Renamed Gateway").assertExists()
+    }
+
+    @Test
+    fun captureStitchModelManagerViewsInLightAndDark() {
+        val modes = listOf("light" to HarnessThemeMode.Light, "dark" to HarnessThemeMode.Dark)
+        for ((slug, mode) in modes) {
+            val backend = ModelUiBackend().apply {
+                snapshot = snapshot.copy(
+                    providers = listOf(
+                        snapshot.providers.single(),
+                        ConfigurableProvider(
+                            id = "anthropic",
+                            displayName = "Anthropic",
+                            configuration = ProviderConfiguration("anthropic", "Anthropic", vendor = "anthropic", api = "anthropic-messages", baseUrl = "https://api.anthropic.com", credentialName = "ANTHROPIC_KEY"),
+                            active = true, credentialConfigured = true, credentialWritable = true, canRemove = true, enabled = true,
+                            models = listOf(ProviderModel("claude-4.5-sonnet", "claude-4.5-sonnet"), ProviderModel("claude-4-opus", "claude-4-opus")),
+                        ),
+                        ConfigurableProvider(
+                            id = "deepseek",
+                            displayName = "DeepSeek",
+                            configuration = ProviderConfiguration("deepseek", "DeepSeek", vendor = "deepseek", api = "openai-chat-completions", baseUrl = "https://api.deepseek.com", credentialName = "DEEPSEEK_KEY"),
+                            active = true, credentialConfigured = true, credentialWritable = true, canRemove = true, enabled = true,
+                            models = listOf(ProviderModel("deepseek-reasoner", "deepseek-reasoner"), ProviderModel("deepseek-chat", "deepseek-chat")),
+                        ),
+                        ConfigurableProvider(
+                            id = "custom-ollama",
+                            displayName = "Ollama",
+                            configuration = ProviderConfiguration("custom-ollama", "Ollama", vendor = "ollama", api = "openai-chat-completions", baseUrl = "http://localhost:11434/v1", credentialName = null, modelIds = listOf("qwen3-coder", "deepseek-r1:14b")),
+                            active = false, credentialConfigured = false, credentialWritable = true, canRemove = true, enabled = false,
+                            models = listOf(ProviderModel("qwen3-coder", "qwen3-coder"), ProviderModel("deepseek-r1:14b", "deepseek-r1:14b")),
+                        ),
+                    ),
+                )
+            }
+            val repository = loaded(backend)
+            runSkikoComposeUiTest(Size(1100f, 860f)) {
+                setContent { OwnedModels(repository, mode) }
+                captureDialog(onRoot().captureToImage(), "stitch-main-$slug.png")
+
+                // Hover collapsed provider row (verifies outward -12dp bleed, hidden adjacent dividers, revealed chevron)
+                onNodeWithTag("models-provider-header-anthropic").performMouseInput { moveTo(center) }
+                waitForIdle()
+                captureDialog(onRoot().captureToImage(), "stitch-main-hover-provider-$slug.png")
+
+                // Hover expanded child model row (verifies 40dp alignment, outward bleed, revealed actions)
+                onNodeWithTag("models-row-openai-gpt-5.2-codex").performMouseInput { moveTo(center) }
+                waitForIdle()
+                captureDialog(onRoot().captureToImage(), "stitch-main-hover-model-$slug.png")
+
+                // Open Modal 2: Model Capabilities
+                onNodeWithTag("models-cap-openai-gpt-5.2-codex").performClick()
+                captureDialog(onAllNodes(isRoot()).onLast().captureToImage(), "stitch-capability-modal-$slug.png")
+                onNodeWithTag("cap-cancel").performClick()
+
+                // Open Modal 1: Custom Provider Edit
+                onNodeWithTag("models-edit-custom-ollama").performClick()
+                captureDialog(onAllNodes(isRoot()).onLast().captureToImage(), "stitch-provider-modal-$slug.png")
+                onNodeWithTag("provider-editor-cancel").performClick()
+
+                // Navigate to Page 2: Official Preset Directory (capture icon-less Add menu first)
+                onNodeWithTag("models-new-provider").performClick()
+                waitForIdle()
+                captureDialog(onAllNodes(isRoot()).onLast().captureToImage(), "stitch-add-menu-$slug.png")
+                onNodeWithTag("models-add-route-preset", useUnmergedTree = true).performClick()
+                captureDialog(onRoot().captureToImage(), "stitch-preset-directory-$slug.png")
+
+                // Hover preset card (verifies flush alignment + -10dp outward bleed)
+                onNodeWithTag("preset-card-google").performMouseInput { moveTo(center) }
+                waitForIdle()
+                captureDialog(onRoot().captureToImage(), "stitch-preset-directory-hover-$slug.png")
+
+                // Open Modal 3: Quick Preset Setup
+                onNodeWithTag("preset-add-google").performClick()
+                captureDialog(onAllNodes(isRoot()).onLast().captureToImage(), "stitch-preset-modal-$slug.png")
+                onNodeWithTag("provider-editor-cancel").performClick()
+            }
+        }
+    }
+
+    private fun loaded(backend: ModelSettingsBackend): ModelSettingsRepository =
+        ModelSettingsRepository(backend).also { runBlocking { it.load() } }
 
     @Composable
     private fun OwnedModels(repository: ModelSettingsRepository, mode: HarnessThemeMode = HarnessThemeMode.Light) {
         val state by repository.state.collectAsState()
         val scope = rememberCoroutineScope()
         HarnessTheme(mode) {
-            SettingsModelsPage(state, { scope.launch { repository.load() } },
-                { config, revision -> scope.launch { repository.save(config, revision) } },
-                { id, revision -> scope.launch { repository.remove(id, revision) } },
-                { name, value -> scope.launch { repository.setCredential(name, value) } },
-                { scope.launch { repository.retryApplication() } },
-                { id, revision -> scope.launch { repository.discoverModels(id, revision) } },
-                { config, key -> repository.discoverDraft(config, key) },
-                { config, key, revision -> scope.launch { repository.saveWithCredential(config, key, revision) } },
-                { provider, model, enabled, revision -> scope.launch { repository.setModelEnabled(provider, model, enabled, revision) } },
-                { provider, model, revision -> scope.launch { repository.selectModel(provider, model, revision) } })
+            SettingsModelsPage(
+                state = state,
+                onRefresh = { scope.launch { repository.load() } },
+                onSave = { config, revision -> scope.launch { repository.save(config, revision) } },
+                onRemove = { id, revision -> scope.launch { repository.remove(id, revision) } },
+                onSetCredential = { name, value -> scope.launch { repository.setCredential(name, value) } },
+                onRetryApplication = { scope.launch { repository.retryApplication() } },
+                onDiscoverModels = { id, revision -> scope.launch { repository.discoverModels(id, revision) } },
+                onDiscoverDraft = { config, key -> repository.discoverDraft(config, key) },
+                onConnect = { config, key, revision -> scope.launch { repository.saveWithCredential(config, key, revision) } },
+                onModelEnabled = { provider, model, enabled, revision ->
+                    scope.launch { repository.setModelEnabled(provider, model, enabled, revision) }
+                },
+                onModelSelected = { provider, model, revision ->
+                    scope.launch { repository.selectModel(provider, model, revision) }
+                },
+                onProviderEnabled = { provider, enabled, revision ->
+                    scope.launch { repository.setProviderEnabled(provider, enabled, revision) }
+                },
+                onModelCapabilitiesSave = { provider, model, override, revision ->
+                    scope.launch { repository.saveModelCapabilities(provider, model, override, revision) }
+                },
+            )
         }
     }
 
-    private fun captureDialog(bitmap: androidx.compose.ui.graphics.ImageBitmap, name: String) {
-        val root = File("build/test-captures/models").apply { mkdirs() }
-        Image.makeFromBitmap(bitmap.asSkiaBitmap()).use { image -> File(root, name).writeBytes(requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).bytes) }
+    private fun captureDialog(image: androidx.compose.ui.graphics.ImageBitmap, name: String) {
+        val dir = File("build/test-captures/models").apply { mkdirs() }
+        val bytes = Image.makeFromBitmap(image.asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes
+        File(dir, name).writeBytes(bytes)
     }
 }

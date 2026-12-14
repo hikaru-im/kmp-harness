@@ -17,7 +17,7 @@ internal class OpenAiCompatibleAdapterFactory(private val httpClientFactory: Koo
             vendor = connection.vendor, api = connection.api, baseUrl = connection.baseUrl,
             serviceVariant = connection.serviceVariant, region = connection.region,
             workspace = connection.workspace, apiVersion = connection.apiVersion,
-            credential = KoogCredentialRef(connection.credentialRef ?: "provider-access"),
+            credential = if (connection.vendor == "ollama" && access.apiKey.isNullOrBlank()) null else KoogCredentialRef(connection.credentialRef ?: "provider-access"),
             requestTimeoutMillis = access.requestTimeoutMillis, connectTimeoutMillis = access.connectTimeoutMillis,
             socketTimeoutMillis = access.socketTimeoutMillis,
             models = access.models.map { model -> KoogModelProfile(

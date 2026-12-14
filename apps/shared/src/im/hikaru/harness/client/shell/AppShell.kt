@@ -44,7 +44,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -1591,7 +1590,11 @@ private fun SettingsNavigatorTitle() {
         HarnessText(
             "设置",
             color = HarnessTokens.Colors.Text,
-            style = TextStyle(fontSize = HarnessTokens.Text.Lg, fontWeight = FontWeight.SemiBold),
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = HarnessTokens.Text.Lg,
+                lineHeight = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+            ),
             maxLines = 1,
         )
     }
@@ -1617,7 +1620,11 @@ private fun SettingsNavigatorSearch(value: String, onValueChange: (String) -> Un
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(fontSize = HarnessTokens.Text.Sm, color = colors.Text),
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = HarnessTokens.Text.Sm,
+                lineHeight = 20.sp,
+                color = colors.Text,
+            ),
             cursorBrush = SolidColor(colors.Text),
             modifier = Modifier
                 .weight(1f)
@@ -1631,7 +1638,10 @@ private fun SettingsNavigatorSearch(value: String, onValueChange: (String) -> Un
                         HarnessText(
                             "搜索",
                             color = colors.TextMuted,
-                            style = TextStyle(fontSize = HarnessTokens.Text.Sm),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = HarnessTokens.Text.Sm,
+                                lineHeight = 20.sp,
+                            ),
                             maxLines = 1,
                         )
                     }
@@ -1719,7 +1729,10 @@ private fun SettingsGroupHeading(text: String) {
         HarnessText(
             text,
             color = HarnessTokens.Colors.TextMuted,
-            style = TextStyle(fontSize = HarnessTokens.Text.Sm),
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = HarnessTokens.Text.Sm,
+                lineHeight = 20.sp,
+            ),
             maxLines = 1,
         )
     }

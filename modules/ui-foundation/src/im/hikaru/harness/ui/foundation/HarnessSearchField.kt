@@ -85,6 +85,7 @@ public fun HarnessSearchField(
                         HarnessText(
                             text = placeholder,
                             color = colors.TextMuted,
+                            style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                         )

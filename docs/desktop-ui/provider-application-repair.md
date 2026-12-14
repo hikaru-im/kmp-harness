@@ -4,7 +4,7 @@
 
 `SettingsModelsPage → ModelSettingsRepository → DesktopModelSettingsBackend → DesktopProviderSettings → SettingsScope.replace → settings.watch → KoogLlmReloadCoordinator → executor → LlmRuntime 路由`
 
-读取时，DesktopProviderSettings 分别取得持久配置、凭据描述、已注册路由和模型目录，再映射到 shared UI。保存配置和注册路由是两个结果；保存成功不保证实例创建成功。
+读取时，DesktopProviderSettings 以持久配置中的 provider instance IDs 为唯一实例集合，再取得凭据描述、已注册路由和模型目录映射到 shared UI。安装的插件/协议仅作为创建实例的 capability choices，不是配置实例；保存配置和注册路由是两个结果，保存成功不保证实例创建成功。不同 instance IDs 可复用同一 vendor capability。
 
 原有问题：界面允许缺少引用，读取状态却默认查询 OPENAI_API_KEY；executor 要求显式引用。加载异常只留在 coordinator 内，UI 看不到失败原因。凭据窗口可改名称但不更新 Provider 关联。首次启动加载失败还会销毁监听器，阻止后续配置修复。
 
@@ -18,8 +18,8 @@ Desktop bundle 负责将运行状态和凭据检查转成中文诊断；app 仅�
 
 ## 删除与替换
 
-- 删除读取凭据状态时对 OPENAI_API_KEY 的隐式回退。
-- 删除凭据引用可留空的保存规则和提示；旧配置仍可读取修复。
+- Provider instances are configured records only; installed plugins remain capability choices and never appear as phantom rows. Each instance requires an explicit vendor capability and API protocol; there is no implicit OpenAI provider or legacy fallback.
+- Older source-format entries lacking vendor/API are not migrated implicitly; users may recreate them with explicit capabilities. Runtime config and credential values on disk are not deleted by this change.
 - 删除凭据弹窗的独立改名功能：引用在 Provider 编辑页修改，弹窗只修改绑定的密钥。
 - 删除仅保存 Throwable 的 reloadFailure，改为不含异常文本或密钥的应用状态。
 - 替换仅用 active 判断配置生效的展示，区分未生效、正在应用、已生效和沿用旧配置。

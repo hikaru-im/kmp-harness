@@ -38,7 +38,7 @@ import kotlinx.serialization.json.*
 public data class DesktopProviderConfiguration(
     val id: String,
     val displayName: String = id,
-    val api: String = "openai-chat-completions",
+    val api: String,
     val baseUrl: String? = null,
     val credentialName: String? = null,
     val requestTimeoutMillis: Long? = null,
@@ -47,7 +47,7 @@ public data class DesktopProviderConfiguration(
     val modelIds: List<String>? = null,
     val defaultContextWindow: Long? = null,
     val defaultMaxTokens: Long? = null,
-    val vendor: String = "openai",
+    val vendor: String,
     val serviceVariant: String? = null,
     val region: String? = null,
     val workspace: String? = null,
@@ -63,8 +63,10 @@ public data class DesktopProviderConfiguration(
                 "地址须为 HTTP(S) URL，且不能包含账号、查询参数或片段"
             }
         }
-        require(!credentialName.isNullOrBlank()) { "请填写凭据引用名称" }
-        require(validDesktopCredentialName(credentialName)) { "凭据名称格式无效" }
+        if (vendor != "ollama" || !credentialName.isNullOrBlank()) {
+            require(!credentialName.isNullOrBlank()) { "请填写凭据引用名称" }
+            require(validDesktopCredentialName(credentialName)) { "凭据名称格式无效" }
+        }
         listOf(requestTimeoutMillis, connectTimeoutMillis, socketTimeoutMillis, defaultContextWindow, defaultMaxTokens).forEach {
             require(it == null || it > 0) { "超时和模型容量须为正整数" }
         }
@@ -77,6 +79,24 @@ public data class DesktopProviderConfiguration(
 public fun validDesktopCredentialName(name: String): Boolean = Regex("""[A-Za-z_][A-Za-z0-9_]*""").matches(name)
 
 public data class DesktopProviderProtocol(val id: String, val label: String)
+public data class DesktopModelCapabilityOverride(
+    val contextWindow: Long? = null,
+    val maxOutputTokens: Long? = null,
+    val reasoningEfforts: List<String>? = null,
+    val reasoningBudgetCap: Long? = null,
+    val serviceTiers: List<String>? = null,
+    val toolCall: Boolean? = null,
+    val structuredOutput: Boolean? = null,
+    val temperatureSupported: Boolean? = null,
+    val interleaved: Boolean? = null,
+    val inputModalities: List<String>? = null,
+    val outputModalities: List<String>? = null,
+    val defaultTemperature: Double? = null,
+    val costInput: Double? = null,
+    val costOutput: Double? = null,
+    val costCacheWrite: Double? = null,
+    val costCacheRead: Double? = null,
+)
 public data class DesktopProviderModel(
     val id: String, val name: String, val description: String? = null,
     val contextWindow: Long? = null, val maxTokens: Long? = null,
@@ -85,6 +105,7 @@ public data class DesktopProviderModel(
     val defaultMaxTokens: Long? = null,
     val selectable: Boolean = true,
     val absentFromCatalog: Boolean = false,
+    val capabilities: DesktopModelCapabilityOverride? = null,
 )
 public data class DesktopConfigurableProvider(
     val id: String, val displayName: String, val configuration: DesktopProviderConfiguration? = null,
@@ -99,6 +120,7 @@ public data class DesktopConfigurableProvider(
     val disabledModelIds: Set<String> = emptySet(),
     val selectedModelId: String? = null,
     val catalogUpdatedAt: String? = null,
+    val enabled: Boolean = true,
 )
 public data class DesktopProviderSettingsSnapshot(
     val providers: List<DesktopConfigurableProvider> = emptyList(),
@@ -153,6 +175,7 @@ public class DesktopProviderSettings(private val context: Context) {
     public suspend fun read(): DesktopProviderSettingsSnapshot {
         val descriptor = settings().describe()
         val configuration = KoogLlmSettings.fromJson(descriptor.value).providers
+
         val directory = context.llm.listConfigurableProviders().filter { it.settingsNamespace == namespace.value }
         val active = context.llm.listProviders().map { it.id }.toSet()
         val credentials = context.require(CredentialsKey)
@@ -161,32 +184,58 @@ public class DesktopProviderSettings(private val context: Context) {
             DesktopProviderPlugin(it, context.llm.providerContribution(it.id)?.adapterFactory != null)
         }
         val application = context.llm.settingsApplication(namespace.value)?.applicationState
-        val providers = (directory.map { it.provider } + configuration.keys).distinct().map { id ->
+        val providers = configuration.keys.map { id ->
             val configured = configuration[id]
             val reference = configured?.credential?.name?.let(::CredentialRef)
             val credential = reference?.let { credentials.describe(it) }
-            val plugin = plugins.firstOrNull { it.descriptor.id == (configured?.vendor ?: "openai") }
+            val plugin = configured?.vendor?.let { vendor -> plugins.firstOrNull { it.descriptor.id == vendor } }
             val cachedCatalog = configured?.let { matchingCatalog(it) }
+            val apiKeyRequired = requiresApiKey(plugin?.descriptor)
+            val providerEnabled = configured?.enabled ?: true
             val applicationError = when {
+                !providerEnabled -> null
                 configured != null && plugin == null -> "厂商插件尚未安装。"
                 configured != null && plugin?.inferenceSupported == false -> "此插件已提供目录能力，推理适配尚未接入。"
-                configured != null && reference == null -> "未绑定凭据，请编辑 Provider 并填写凭据引用名称。"
-                configured != null && credential?.configured != true -> "引用的凭据不存在，请配置凭据后重试应用。"
+                configured != null && apiKeyRequired && reference == null -> "未绑定凭据，请编辑 Provider 并填写凭据引用名称。"
+                configured != null && (apiKeyRequired || reference != null) && credential?.configured != true -> "引用的凭据不存在，请配置凭据后重试应用。"
                 application?.failure == LlmSettingsFailure.Credential -> "凭据加载失败，请检查已配置 Provider 的凭据后重试应用。"
                 application?.failure == LlmSettingsFailure.Configuration -> "配置应用失败，请检查 API 协议、模型和连接配置后重试应用。"
                 application?.failure == LlmSettingsFailure.Load -> "配置加载失败，请重试应用。"
                 else -> null
             }
             var catalogError: String? = null
-            val models = if (id !in active) cachedCatalog?.toDesktop()?.models.orEmpty() else try {
+            val models = if (id !in active) {
+                val explicit = configured?.models.orEmpty().map { profile ->
+                    DesktopProviderModel(
+                        id = profile.id,
+                        name = profile.name ?: profile.id,
+                        description = profile.description,
+                        contextWindow = profile.contextWindow,
+                        maxTokens = profile.maxOutputTokens ?: profile.maxTokens,
+                        reasoningEfforts = (profile.reasoningEfforts as? im.hikaru.harness.llm.koog.KoogReasoningEfforts.Supported)
+                            ?.efforts?.map { it.value }.orEmpty(),
+                        defaultMaxTokens = profile.maxTokens,
+                        capabilities = extractCapabilities(profile.contextWindow, profile.maxOutputTokens ?: profile.maxTokens, profile.input?.map { it.name.lowercase() }, (profile.reasoningEfforts as? im.hikaru.harness.llm.koog.KoogReasoningEfforts.Supported)?.efforts?.map { it.value }, profile.metadata),
+                    )
+                }
+                (explicit + cachedCatalog?.toDesktop()?.models.orEmpty()).distinctBy { it.id }
+            } else try {
                 context.llm.listModels(id).map { model ->
                     val resolved = context.llm.resolveModelInfo(id, model.id)
+                    val efforts = resolved.reasoningCapabilities?.let { capabilities ->
+                        if (capabilities.effortSupport == CapabilitySupport.SUPPORTED) capabilities.efforts.map { it.id.value } else emptyList()
+                    } ?: resolved.reasoning?.efforts?.map { it.id.value }.orEmpty()
                     DesktopProviderModel(model.id, resolved.name, resolved.description,
                         resolved.context?.contextWindow, resolved.maxOutputTokens,
-                        resolved.reasoningCapabilities?.let { capabilities ->
-                            if (capabilities.effortSupport == CapabilitySupport.SUPPORTED) capabilities.efforts.map { it.id.value } else emptyList()
-                        } ?: resolved.reasoning?.efforts?.map { it.id.value }.orEmpty(),
-                        resolved.reasoningCapabilities, resolved.defaultMaxTokens)
+                        efforts,
+                        resolved.reasoningCapabilities, resolved.defaultMaxTokens,
+                        capabilities = extractCapabilities(
+                            resolved.context?.contextWindow,
+                            resolved.maxOutputTokens ?: resolved.defaultMaxTokens,
+                            resolved.inputModalities?.map { it.name.lowercase() },
+                            efforts.takeIf { it.isNotEmpty() },
+                            resolved.metadata,
+                        ))
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -195,7 +244,7 @@ public class DesktopProviderSettings(private val context: Context) {
                 emptyList()
             }
             DesktopConfigurableProvider(
-                id = id, displayName = configured?.displayName ?: directory.firstOrNull { it.provider == id }?.displayName ?: id,
+                id = id, displayName = configured?.displayName ?: id,
                 configuration = configured?.clientConfiguration(), active = id in active,
                 credentialConfigured = credential?.configured == true, credentialWritable = credential?.writable == true, credentialSource = credential?.source,
                 canRemove = configured != null && (descriptor.base["providers"] as? JsonObject)?.containsKey(id) != true,
@@ -204,12 +253,23 @@ public class DesktopProviderSettings(private val context: Context) {
                     .distinctBy { it.id }.map { model ->
                         val fact = cachedCatalog?.models?.firstOrNull { it.id == model.id }
                             ?: configured?.retainedModels?.firstOrNull { it.id == model.id }
+                        val overrideMeta = configured?.modelOverrides?.get(model.id)
+                        val mergedCaps = overrideMeta?.let { ov ->
+                            extractCapabilities(
+                                ov.contextWindow ?: model.contextWindow,
+                                ov.maxTokens ?: model.maxTokens,
+                                ov.input?.map { it.name.lowercase() } ?: model.capabilities?.inputModalities,
+                                (ov.reasoningEfforts as? im.hikaru.harness.llm.koog.KoogReasoningEfforts.Supported)?.efforts?.map { it.value } ?: model.capabilities?.reasoningEfforts,
+                                ov.metadata,
+                            )
+                        } ?: model.capabilities
                         model.copy(selectable = fact?.let { discovered ->
                             (discovered.outputModalities == null || "text" in discovered.outputModalities.orEmpty()) &&
                                 (discovered.supportedOperations == null || discovered.supportedOperations.orEmpty().any {
                                     it in setOf("chat", "chat-completions", "responses", "generateContent", "generate", "text-generation", "generateText")
                                 })
-                        } ?: true, absentFromCatalog = cachedCatalog != null && cachedCatalog.models.none { it.id == model.id })
+                        } ?: true, absentFromCatalog = cachedCatalog != null && cachedCatalog.models.none { it.id == model.id },
+                            capabilities = mergedCaps)
                     }, catalogError = catalogError,
                 disabledModelIds = configured?.disabledModelIds.orEmpty(),
                 selectedModelId = configured?.selectedModelId,
@@ -217,6 +277,7 @@ public class DesktopProviderSettings(private val context: Context) {
                 applicationError = applicationError, applying = application?.applying == true,
                 catalogSource = cachedCatalog?.source?.let { "cached:$it" },
                 catalogWarnings = cachedCatalog?.warnings.orEmpty(),
+                enabled = providerEnabled,
             )
         }
         return DesktopProviderSettingsSnapshot(providers, protocols(), descriptor.revision, plugins)
@@ -269,13 +330,13 @@ public class DesktopProviderSettings(private val context: Context) {
             val previousModels = (previous?.get("models") as? JsonArray)?.associateBy { (it as JsonObject)["id"]?.jsonPrimitive?.content }.orEmpty()
             fields["models"] = JsonArray(ids.map { id -> previousModels[id] ?: buildJsonObject { put("id", id) } })
         }
+        val keyForCache = configuration.credentialName?.let { name ->
+            context.require(CredentialsKey).resolve(CredentialRef(name))?.value
+        } ?: if (!requiresApiKey(plugin.descriptor)) "" else null
         draftCatalogs[configuration.id]?.takeIf { cached ->
             cached.expiresAtNanos > System.nanoTime() &&
-                cached.connection.copy(credentialRef = null) == resolvedConnection.copy(credentialRef = null) && configuration.credentialName?.let { name ->
-                context.require(CredentialsKey).resolve(CredentialRef(name))?.value?.let { key ->
-                    MessageDigest.isEqual(cached.keyFingerprint, fingerprint(key))
-                }
-            } == true
+                cached.connection.copy(credentialRef = null) == resolvedConnection.copy(credentialRef = null) &&
+                keyForCache != null && MessageDigest.isEqual(cached.keyFingerprint, fingerprint(keyForCache))
         }?.let { cached ->
             fields["discoveredCatalog"] = Json.encodeToJsonElement(cached.snapshot)
             fields["discoveredCatalogConnection"] = Json.encodeToJsonElement(resolvedConnection)
@@ -289,6 +350,157 @@ public class DesktopProviderSettings(private val context: Context) {
 
     public suspend fun setModelEnabled(providerId: String, modelId: String, enabled: Boolean, expectedRevision: Long) {
         updateModelPreference(providerId, modelId, enabled, false, expectedRevision)
+    }
+
+    public suspend fun setProviderEnabled(providerId: String, enabled: Boolean, expectedRevision: Long) {
+        catalogMutationMutex.withLock {
+            val scope = settings()
+            val descriptor = scope.describe()
+            checkRevision(descriptor, expectedRevision)
+            val user = descriptor.user?.toMutableMap() ?: mutableMapOf()
+            val providers = (user["providers"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
+            val fields = (providers[providerId] as? JsonObject)?.toMutableMap()
+                ?: error("Provider '$providerId' 尚未配置")
+            if (enabled) fields.remove("enabled") else fields["enabled"] = JsonPrimitive(false)
+            providers[providerId] = JsonObject(fields)
+            user["providers"] = JsonObject(providers)
+            replace(scope, JsonObject(user), expectedRevision)
+        }
+    }
+
+    public suspend fun saveModelCapabilities(
+        providerId: String,
+        modelId: String,
+        override: DesktopModelCapabilityOverride?,
+        expectedRevision: Long,
+    ) {
+        catalogMutationMutex.withLock {
+            val scope = settings()
+            val descriptor = scope.describe()
+            checkRevision(descriptor, expectedRevision)
+            val user = descriptor.user?.toMutableMap() ?: mutableMapOf()
+            val providers = (user["providers"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
+            val fields = (providers[providerId] as? JsonObject)?.toMutableMap()
+                ?: error("Provider '$providerId' 尚未配置")
+            val explicitModels = (fields["models"] as? JsonArray)?.takeIf { it.isNotEmpty() }
+            if (explicitModels != null) {
+                val updated = explicitModels.map { element ->
+                    val obj = element.jsonObject
+                    if (obj["id"]?.jsonPrimitive?.content != modelId) obj
+                    else applyCapabilityOverride(obj, override, includeId = true)
+                }
+                fields["models"] = JsonArray(updated)
+            } else {
+                val overrides = (fields["modelOverrides"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
+                if (override == null) {
+                    overrides.remove(modelId)
+                } else {
+                    val existing = overrides[modelId] as? JsonObject ?: JsonObject(emptyMap())
+                    overrides[modelId] = applyCapabilityOverride(existing, override, includeId = false)
+                }
+                if (overrides.isEmpty()) fields.remove("modelOverrides")
+                else fields["modelOverrides"] = JsonObject(overrides)
+            }
+            providers[providerId] = JsonObject(fields)
+            user["providers"] = JsonObject(providers)
+            replace(scope, JsonObject(user), expectedRevision)
+        }
+    }
+
+    private fun applyCapabilityOverride(
+        existing: JsonObject,
+        override: DesktopModelCapabilityOverride?,
+        includeId: Boolean,
+    ): JsonObject {
+        val out = existing.toMutableMap()
+        if (override == null) {
+            listOf("contextWindow", "maxTokens", "input", "reasoningEfforts", "defaultReasoningEffort", "metadata").forEach { out.remove(it) }
+            return JsonObject(out)
+        }
+        override.contextWindow?.takeIf { it > 0 }?.let { out["contextWindow"] = JsonPrimitive(it) } ?: out.remove("contextWindow")
+        override.maxOutputTokens?.takeIf { it > 0 }?.let { out["maxTokens"] = JsonPrimitive(it) } ?: out.remove("maxTokens")
+        val validInputModalities = override.inputModalities?.filter { it in setOf("text", "image") }?.distinct()
+        if (!validInputModalities.isNullOrEmpty()) out["input"] = JsonArray(validInputModalities.map(::JsonPrimitive)) else out.remove("input")
+        val efforts = override.reasoningEfforts?.filter { it.isNotBlank() && it != "none" }?.distinct()
+        if (override.reasoningEfforts != null) {
+            if (efforts.isNullOrEmpty()) {
+                out["reasoningEfforts"] = JsonArray(emptyList())
+                out.remove("defaultReasoningEffort")
+            } else {
+                out["reasoningEfforts"] = JsonArray(efforts.map(::JsonPrimitive))
+                val currentDefault = out["defaultReasoningEffort"]?.jsonPrimitive?.contentOrNull
+                if (currentDefault != null && currentDefault !in efforts) out.remove("defaultReasoningEffort")
+            }
+        }
+        val meta = buildJsonObject {
+            if (override.contextWindow != null || override.maxOutputTokens != null) {
+                put("limit", buildJsonObject {
+                    override.contextWindow?.let { put("context", it) }
+                    override.maxOutputTokens?.let { put("output", it) }
+                })
+            }
+            if (override.reasoningEfforts != null) {
+                put("reasoning", override.reasoningEfforts.any { it != "none" })
+                put("reasoning_options", JsonArray(override.reasoningEfforts.map(::JsonPrimitive)))
+            }
+            override.reasoningBudgetCap?.let { put("reasoning_budget_cap", it) }
+            override.serviceTiers?.let { tiers -> put("service_tiers", JsonArray(tiers.map(::JsonPrimitive))) }
+            override.toolCall?.let { put("tool_call", it) }
+            override.structuredOutput?.let { put("structured_output", it) }
+            override.temperatureSupported?.let { put("temperature", it) }
+            override.interleaved?.let { put("interleaved", it) }
+            override.defaultTemperature?.let { put("default_temperature", it) }
+            if (override.inputModalities != null || override.outputModalities != null) {
+                put("modalities", buildJsonObject {
+                    override.inputModalities?.let { list -> put("input", JsonArray(list.map(::JsonPrimitive))) }
+                    override.outputModalities?.let { list -> put("output", JsonArray(list.map(::JsonPrimitive))) }
+                })
+            }
+            if (override.costInput != null || override.costOutput != null || override.costCacheWrite != null || override.costCacheRead != null) {
+                put("cost", buildJsonObject {
+                    override.costInput?.let { put("input", it) }
+                    override.costOutput?.let { put("output", it) }
+                    override.costCacheWrite?.let { put("cache_write", it) }
+                    override.costCacheRead?.let { put("cache_read", it) }
+                })
+            }
+        }
+        if (meta.isNotEmpty()) out["metadata"] = meta else out.remove("metadata")
+        if (!includeId) out.remove("id")
+        return JsonObject(out)
+    }
+
+    private fun extractCapabilities(
+        contextWindow: Long?,
+        maxOutputTokens: Long?,
+        inputModalities: List<String>?,
+        reasoningEfforts: List<String>?,
+        metadata: JsonObject,
+    ): DesktopModelCapabilityOverride {
+        val limit = metadata["limit"] as? JsonObject
+        val modalities = metadata["modalities"] as? JsonObject
+        val cost = metadata["cost"] as? JsonObject
+        val parsedReasoningOptions = (metadata["reasoning_options"] as? JsonArray)?.mapNotNull {
+            (it as? JsonPrimitive)?.contentOrNull ?: (it as? JsonObject)?.get("id")?.jsonPrimitive?.contentOrNull
+        }
+        return DesktopModelCapabilityOverride(
+            contextWindow = limit?.get("context")?.jsonPrimitive?.longOrNull ?: contextWindow,
+            maxOutputTokens = limit?.get("output")?.jsonPrimitive?.longOrNull ?: maxOutputTokens,
+            reasoningEfforts = parsedReasoningOptions ?: reasoningEfforts,
+            reasoningBudgetCap = metadata["reasoning_budget_cap"]?.jsonPrimitive?.longOrNull,
+            serviceTiers = (metadata["service_tiers"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            toolCall = (metadata["tool_call"] as? JsonPrimitive)?.booleanOrNull,
+            structuredOutput = (metadata["structured_output"] as? JsonPrimitive)?.booleanOrNull,
+            temperatureSupported = (metadata["temperature"] as? JsonPrimitive)?.booleanOrNull,
+            interleaved = (metadata["interleaved"] as? JsonPrimitive)?.booleanOrNull,
+            inputModalities = (modalities?.get("input") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: inputModalities,
+            outputModalities = (modalities?.get("output") as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+            defaultTemperature = metadata["default_temperature"]?.jsonPrimitive?.doubleOrNull,
+            costInput = cost?.get("input")?.jsonPrimitive?.doubleOrNull,
+            costOutput = cost?.get("output")?.jsonPrimitive?.doubleOrNull,
+            costCacheWrite = cost?.get("cache_write")?.jsonPrimitive?.doubleOrNull,
+            costCacheRead = cost?.get("cache_read")?.jsonPrimitive?.doubleOrNull,
+        )
     }
 
     public suspend fun selectModel(providerId: String, modelId: String, expectedRevision: Long) {
@@ -363,13 +575,16 @@ public class DesktopProviderSettings(private val context: Context) {
         checkRevision(before, expectedRevision)
         val provider = KoogLlmSettings.fromJson(before.value).providers[providerId]
             ?: error("请先保存 Provider 配置。")
-        val reference = provider.credential?.name?.let(::CredentialRef) ?: error("请先绑定凭据引用。")
+        val apiKeyRequired = requiresApiKey(provider.vendor?.let { context.llm.providerContribution(it)?.descriptor })
+        val reference = provider.credential?.name?.let(::CredentialRef)
+        if (apiKeyRequired && reference == null) error("请先绑定凭据引用。")
         val credentials = context.require(CredentialsKey)
         val credentialChanges = AtomicLong()
-        val watch = credentials.watch { changed -> if (changed == reference) credentialChanges.incrementAndGet() }
+        val watch = reference?.let { ref -> credentials.watch { changed -> if (changed == ref) credentialChanges.incrementAndGet() } }
         try {
             val credentialRevision = credentialChanges.get()
-            val secret = credentials.resolve(reference)?.value ?: error("请先配置该 Provider 的凭据。")
+            val secret = if (reference == null) "" else credentials.resolve(reference)?.value
+                ?: if (apiKeyRequired) error("请先配置该 Provider 的凭据。") else ""
             if (credentialChanges.get() != credentialRevision) throw DesktopProviderRevisionConflict()
             val configuration = provider.clientConfiguration()
             val snapshot = discover(configuration, secret, expectedRevision.toString())
@@ -378,7 +593,8 @@ public class DesktopProviderSettings(private val context: Context) {
             catalogMutationMutex.withLock {
                 val current = scope.describe()
                 checkRevision(current, expectedRevision)
-                if (credentialChanges.get() != credentialRevision || credentials.resolve(reference)?.value != secret)
+                if (credentialChanges.get() != credentialRevision ||
+                    (reference != null && credentials.resolve(reference)?.value != secret))
                     throw DesktopProviderRevisionConflict()
                 val user = current.user?.toMutableMap() ?: mutableMapOf()
                 val providers = (user["providers"] as? JsonObject)?.toMutableMap() ?: mutableMapOf()
@@ -394,7 +610,7 @@ public class DesktopProviderSettings(private val context: Context) {
                 user["providers"] = JsonObject(providers)
                 replace(scope, JsonObject(user), expectedRevision)
             }
-        } finally { withContext(NonCancellable) { watch.dispose() } }
+        } finally { withContext(NonCancellable) { watch?.dispose() } }
     }
 
     /** Discovers with a transient key before a configured/active provider exists. */
@@ -441,11 +657,15 @@ public class DesktopProviderSettings(private val context: Context) {
         }
     }
 
+    private fun requiresApiKey(descriptor: LlmProviderDescriptor?): Boolean =
+        descriptor?.connectionFields?.firstOrNull { it.id == "apiKey" }?.required ?: true
+
     private suspend fun discover(configuration: DesktopProviderConfiguration, apiKey: String, revision: String?): LlmCatalogSnapshot {
-        require(apiKey.isNotBlank()) { "API key 不能为空" }
+        val apiKeyRequired = requiresApiKey(context.llm.providerContribution(configuration.vendor)?.descriptor)
+        if (apiKeyRequired) require(apiKey.isNotBlank()) { "API key 不能为空" }
         return context.llm.discoverModels(configuration.vendor, LlmProviderAccess(
             connection(configuration, revision),
-            apiKey = apiKey,
+            apiKey = apiKey.takeIf(String::isNotBlank),
         ))
     }
 
@@ -550,10 +770,10 @@ public class DesktopProviderSettings(private val context: Context) {
     }
 
     private fun KoogProviderSettings.clientConfiguration(): DesktopProviderConfiguration = DesktopProviderConfiguration(
-        id = provider, displayName = displayName, api = api ?: "openai-chat-completions",
+        id = provider, displayName = displayName, api = api.orEmpty(),
         baseUrl = baseUrl, credentialName = credential?.name, requestTimeoutMillis = requestTimeoutMillis,
         connectTimeoutMillis = connectTimeoutMillis, socketTimeoutMillis = socketTimeoutMillis,
         modelIds = models?.map { it.id }, defaultContextWindow = defaultContextWindow, defaultMaxTokens = defaultMaxTokens,
-        vendor = vendor ?: "openai", serviceVariant = serviceVariant, region = region, workspace = workspace, apiVersion = apiVersion,
+        vendor = vendor ?: error("Provider vendor capability is required."), serviceVariant = serviceVariant, region = region, workspace = workspace, apiVersion = apiVersion,
     )
 }

@@ -14,12 +14,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.*
 import kotlin.test.*
-
 class OfficialProviderModelDiscoveryTest {
+
     @Test
     fun descriptorsExposeExplicitRegionalProfilesAndUnverifiedGlmDiscovery() {
         val descriptors = BuiltinProviderContributions.descriptors().associateBy { it.id }
-        assertEquals(setOf("openai", "anthropic", "google", "deepseek", "alibaba", "moonshot", "zhipu"), descriptors.keys)
+        assertEquals(
+            setOf("openai", "anthropic", "google", "deepseek", "alibaba", "moonshot", "zhipu", "xai", "mistral", "openrouter", "siliconflow", "groq", "together", "ollama"),
+            descriptors.keys,
+        )
         assertEquals(setOf("china", "international"), descriptors.getValue("moonshot").endpointProfiles.map { it.region }.toSet())
         assertTrue(descriptors.getValue("alibaba").endpointProfiles.single { it.id == "beijing" }.requiresWorkspace)
         assertEquals(setOf("standard", "coding-plan"), descriptors.getValue("zhipu").endpointProfiles.map { it.serviceVariant }.toSet())
@@ -213,6 +216,49 @@ class OfficialProviderModelDiscoveryTest {
         assertEquals("https://ws-123.cn-beijing.maas.aliyuncs.com/api/v1/models", discovery.endpoint(connection("alibaba", template, "ws-123")).toString())
         listOf("https://key@example.com/v1", "https://example.com/v1?key=secret", "https://example.com/v1#secret", "http://example.com/v1").forEach {
             assertFailsWith<ProviderDiscoveryFailure> { discovery.endpoint(connection("alibaba", it)) }
+        }
+    }
+
+    @Test
+    fun ollamaDiscoversLocalModelsWithoutCredentialWhileRemotePresetsRequireApiKey() = runBlocking {
+        val paths = mutableListOf<String>()
+        var authHeader: String? = "unset"
+        fixture { exchange ->
+            paths += exchange.requestURI.rawPath
+            authHeader = exchange.requestHeaders.getFirst("Authorization")
+            exchange.respond("""{"object":"list","data":[{"id":"llama3.2","name":"Llama 3.2"}]}""")
+        }.use { server ->
+            val result = OfficialProviderModelDiscovery("ollama").discover(
+                LlmProviderAccess(connection("ollama", server.base + "/v1"), apiKey = null),
+            )
+            assertEquals(listOf("/v1/models"), paths)
+            assertNull(authHeader)
+            assertEquals(LlmCatalogCompleteness.COMPLETE, result.completeness)
+            assertEquals(listOf("llama3.2"), result.models.map { it.id })
+        }
+
+        val remotePresets = mapOf(
+            "xai" to "https://api.x.ai/v1",
+            "mistral" to "https://api.mistral.ai/v1",
+            "openrouter" to "https://openrouter.ai/api/v1",
+            "siliconflow" to "https://api.siliconflow.com/v1",
+            "groq" to "https://api.groq.com/openai/v1",
+            "together" to "https://api.together.xyz/v1",
+        )
+        remotePresets.forEach { (vendor, base) ->
+            val discovery = OfficialProviderModelDiscovery(vendor)
+            assertEquals("$base/models", discovery.endpoint(connection(vendor, base)).toString())
+            val failure = assertFailsWith<ProviderDiscoveryFailure> {
+                discovery.discover(LlmProviderAccess(connection(vendor, base), apiKey = null))
+            }
+            assertEquals("MISSING_CREDENTIAL", failure.code)
+        }
+
+        fixture { exchange ->
+            exchange.respond("""[{"id":"meta-llama/Llama-3.3-70B","name":"Llama 3.3 70B"}]""")
+        }.use { server ->
+            val result = OfficialProviderModelDiscovery("together").discover(access("together", server.base + "/v1"))
+            assertEquals(listOf("meta-llama/Llama-3.3-70B"), result.models.map { it.id })
         }
     }
 

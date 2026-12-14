@@ -54,7 +54,7 @@ internal object KoogLlmSettingsJsonCodec {
                 "models", "modelOverrides", "defaultContextWindow", "defaultMaxTokens",
                 "defaultInput",
                 "vendor", "serviceVariant", "region", "workspace", "apiVersion", "discoveredCatalog", "discoveredCatalogConnection",
-                "disabledModelIds", "selectedModelId", "catalogUpdatedAt", "retainedModels", "catalogManaged",
+                "disabledModelIds", "selectedModelId", "catalogUpdatedAt", "retainedModels", "catalogManaged", "enabled",
             )
         require(value.keys.all(allowed::contains)) { "Koog provider '$id' contains unknown fields" }
         val provider = value.string("provider") ?: id
@@ -101,12 +101,13 @@ internal object KoogLlmSettingsJsonCodec {
             apiVersion = value.string("apiVersion"),
             discoveredCatalog = value["discoveredCatalog"]?.takeUnless { it is JsonNull }?.let { Json.decodeFromJsonElement(LlmCatalogSnapshot.serializer(), it) },
             discoveredCatalogConnection = value["discoveredCatalogConnection"]?.takeUnless { it is JsonNull }?.let { Json.decodeFromJsonElement(LlmProviderConnection.serializer(), it) },
+            enabled = (value["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true,
         )
     }
 
     private fun parseModelProfile(element: JsonElement): KoogModelProfile {
         val value = element.jsonObject
-        require(value.keys.all { it in setOf("id", "name", "description", "contextWindow", "maxTokens", "maxOutputTokens", "input", "reasoningEfforts", "defaultReasoningEffort") }) {
+        require(value.keys.all { it in setOf("id", "name", "description", "contextWindow", "maxTokens", "maxOutputTokens", "input", "reasoningEfforts", "defaultReasoningEffort", "metadata") }) {
             "Koog model entry contains unknown fields"
         }
         val id = value.string("id") ?: error("Koog model entry must contain id")
@@ -119,6 +120,7 @@ internal object KoogLlmSettingsJsonCodec {
             maxTokens = value.long("maxTokens"),
             input = value.modalities("input"),
             reasoningEfforts = value.reasoningEfforts(id),
+            metadata = value["metadata"]?.jsonObject ?: JsonObject(emptyMap()),
         )
     }
 
@@ -127,7 +129,7 @@ internal object KoogLlmSettingsJsonCodec {
         element: JsonElement,
     ): KoogModelOverride {
         val value = element.jsonObject
-        require(value.keys.all { it in setOf("name", "description", "contextWindow", "maxTokens", "input", "reasoningEfforts", "defaultReasoningEffort") }) {
+        require(value.keys.all { it in setOf("name", "description", "contextWindow", "maxTokens", "input", "reasoningEfforts", "defaultReasoningEffort", "metadata") }) {
             "Koog model override '$id' contains unknown fields"
         }
         require("id" !in value) {
@@ -140,6 +142,7 @@ internal object KoogLlmSettingsJsonCodec {
             maxTokens = value.long("maxTokens"),
             input = value.modalities("input"),
             reasoningEfforts = value.reasoningEfforts(id),
+            metadata = value["metadata"]?.jsonObject ?: JsonObject(emptyMap()),
         )
     }
 
@@ -193,12 +196,14 @@ internal object KoogLlmSettingsJsonCodec {
             apiVersion?.let { put("apiVersion", it) }
             discoveredCatalog?.let { put("discoveredCatalog", Json.encodeToJsonElement(LlmCatalogSnapshot.serializer(), it)) }
             discoveredCatalogConnection?.let { put("discoveredCatalogConnection", Json.encodeToJsonElement(LlmProviderConnection.serializer(), it)) }
+            if (!enabled) put("enabled", false)
         }
 
     private fun KoogModelProfile.toJson(): JsonObject =
         buildJsonObject {
             put("id", id)
             maxOutputTokens?.let { put("maxOutputTokens", it) }
+            if (metadata.isNotEmpty()) put("metadata", metadata)
             writeModelFields(
                 name,
                 description,
@@ -211,6 +216,7 @@ internal object KoogLlmSettingsJsonCodec {
 
     private fun KoogModelOverride.toJson(): JsonObject =
         buildJsonObject {
+            if (metadata.isNotEmpty()) put("metadata", metadata)
             writeModelFields(
                 name,
                 description,

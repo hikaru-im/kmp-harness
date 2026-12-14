@@ -56,6 +56,7 @@ data class KoogProviderSettings(
     val selectedModelId: String? = null,
     val catalogUpdatedAt: String? = null,
     val retainedModels: List<im.hikaru.harness.llm.LlmDiscoveredModel> = emptyList(),
+    val enabled: Boolean = true,
 ) {
     init {
         require(provider.isNotBlank()) {

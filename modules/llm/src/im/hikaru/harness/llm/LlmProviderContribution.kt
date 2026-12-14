@@ -38,6 +38,8 @@ data class LlmProviderDescriptor(
     val endpointProfiles: List<LlmEndpointProfile> = emptyList(),
     val connectionFields: List<LlmConnectionField> = emptyList(),
     val discoveryStatus: String? = null,
+    val category: String? = null,
+    val description: String? = null,
 ) {
     init {
         require(id.isNotBlank() && displayName.isNotBlank()) { "Provider descriptor identity must not be blank" }

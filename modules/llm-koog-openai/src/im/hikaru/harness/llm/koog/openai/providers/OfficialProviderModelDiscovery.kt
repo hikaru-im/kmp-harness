@@ -17,9 +17,10 @@ public class OfficialProviderModelDiscovery(
         if (vendor == "zhipu") return bundledGlmCatalog()
         val endpoint = endpoint(access.connection)
         val key = access.apiKey?.takeIf { it.isNotBlank() && '\r' !in it && '\n' !in it }
-            ?: fail("MISSING_CREDENTIAL", "请为所选连接提供 API key。")
+        if (vendor != "ollama" && key == null) fail("MISSING_CREDENTIAL", "请为所选连接提供 API key。")
         val headers = buildMap {
-            if (vendor == "google") put("x-goog-api-key", key) else put("Authorization", "Bearer $key")
+            if (key != null && vendor == "google") put("x-goog-api-key", key)
+            else if (key != null) put("Authorization", "Bearer $key")
             if (vendor == "anthropic") {
                 val version = access.connection.apiVersion ?: "2023-06-01"
                 if (!version.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
@@ -128,7 +129,8 @@ public class OfficialProviderModelDiscovery(
             // Plain HTTP is only accepted for explicitly configured local fixtures/development services.
             require(uri.scheme == "https" || uri.host in setOf("localhost", "127.0.0.1", "::1", "[::1]"))
             val suffix = when (vendor) {
-                "openai", "moonshot" -> if (base.endsWith("/v1")) "/models" else "/v1/models"
+                "openai", "moonshot", "xai", "mistral", "openrouter", "siliconflow", "groq", "together", "ollama" ->
+                    if (base.endsWith("/v1")) "/models" else "/v1/models"
                 "anthropic" -> if (base.endsWith("/v1")) "/models" else "/v1/models"
                 "google" -> if (base.endsWith("/v1beta") || base.endsWith("/v1")) "/models" else "/v1beta/models"
                 "deepseek" -> "/models"

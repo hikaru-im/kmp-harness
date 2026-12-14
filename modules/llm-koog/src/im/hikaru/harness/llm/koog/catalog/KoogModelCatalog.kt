@@ -154,7 +154,7 @@ private fun KoogProviderSettings.resolveModel(
         defaultMaxTokens = entry.maxTokens ?: installed?.defaultMaxTokens,
         reasoning = reasoning,
         reasoningCapabilities = discovered?.reasoningCapabilities,
-        metadata = discovered?.metadata ?: kotlinx.serialization.json.JsonObject(emptyMap()),
+        metadata = entry.metadata.takeIf { it.isNotEmpty() } ?: discovered?.metadata ?: kotlinx.serialization.json.JsonObject(emptyMap()),
     )
 }
 

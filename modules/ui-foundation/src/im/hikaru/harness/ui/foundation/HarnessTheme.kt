@@ -116,14 +116,23 @@ private fun HarnessColors.toColorScheme(dark: Boolean) =
         )
     }
 
+private val DefaultMaterialTypography = Typography()
+
 /** Type scale aligned to Codex light: 12 / 14 / 16 / 18 with 1.4 line height and the UI font. */
 private val HarnessTypography =
     Typography(
+        displayLarge = DefaultMaterialTypography.displayLarge.copy(fontFamily = HarnessTokens.Fonts.Ui),
+        displayMedium = DefaultMaterialTypography.displayMedium.copy(fontFamily = HarnessTokens.Fonts.Ui),
+        displaySmall = DefaultMaterialTypography.displaySmall.copy(fontFamily = HarnessTokens.Fonts.Ui),
+        headlineLarge = DefaultMaterialTypography.headlineLarge.copy(fontFamily = HarnessTokens.Fonts.Ui),
+        headlineMedium = DefaultMaterialTypography.headlineMedium.copy(fontFamily = HarnessTokens.Fonts.Ui),
         bodyLarge = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = HarnessTokens.Text.Sm, lineHeight = HarnessTokens.Text.BodyLineHeight),
         bodyMedium = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 13.sp, lineHeight = 18.sp),
         bodySmall = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 12.sp, lineHeight = 16.sp),
         labelLarge = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium),
         labelMedium = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+        labelSmall = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 11.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
+        titleSmall = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
         titleMedium = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium),
         titleLarge = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold),
         headlineSmall = TextStyle(fontFamily = HarnessTokens.Fonts.Ui, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
@@ -159,10 +168,14 @@ public fun HarnessTheme(
         fontWeight = if (variant.uiWeight == FontWeight.Normal) fontWeight else variant.uiWeight,
     )
     val typography = HarnessTypography.copy(
-        bodyLarge = HarnessTypography.bodyLarge.withUiFont(), bodyMedium = HarnessTypography.bodyMedium.withUiFont(),
-        bodySmall = HarnessTypography.bodySmall.withUiFont(), labelLarge = HarnessTypography.labelLarge.withUiFont(),
-        labelMedium = HarnessTypography.labelMedium.withUiFont(), titleMedium = HarnessTypography.titleMedium.withUiFont(),
-        titleLarge = HarnessTypography.titleLarge.withUiFont(), headlineSmall = HarnessTypography.headlineSmall.withUiFont(),
+        displayLarge = HarnessTypography.displayLarge.withUiFont(), displayMedium = HarnessTypography.displayMedium.withUiFont(),
+        displaySmall = HarnessTypography.displaySmall.withUiFont(), headlineLarge = HarnessTypography.headlineLarge.withUiFont(),
+        headlineMedium = HarnessTypography.headlineMedium.withUiFont(), headlineSmall = HarnessTypography.headlineSmall.withUiFont(),
+        titleLarge = HarnessTypography.titleLarge.withUiFont(), titleMedium = HarnessTypography.titleMedium.withUiFont(),
+        titleSmall = HarnessTypography.titleSmall.withUiFont(), bodyLarge = HarnessTypography.bodyLarge.withUiFont(),
+        bodyMedium = HarnessTypography.bodyMedium.withUiFont(), bodySmall = HarnessTypography.bodySmall.withUiFont(),
+        labelLarge = HarnessTypography.labelLarge.withUiFont(), labelMedium = HarnessTypography.labelMedium.withUiFont(),
+        labelSmall = HarnessTypography.labelSmall.withUiFont(),
     )
     CompositionLocalProvider(
         LocalHarnessColors provides colors, LocalHarnessThemeCustomization provides customization,

@@ -44,6 +44,8 @@ data class KoogModelProfile(
     val reasoningEfforts: KoogReasoningEfforts? = null,
     /** Output capacity learned from a catalog; never becomes a request default. */
     val maxOutputTokens: Long? = null,
+    /** model.dev-compatible optional facts; absent entries remain unknown. */
+    val metadata: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
 ) {
     init {
         require(id.isNotBlank()) { "Koog model profile id must not be blank" }
@@ -71,6 +73,7 @@ data class KoogModelOverride(
     val maxTokens: Long? = null,
     val input: List<ModelModality>? = null,
     val reasoningEfforts: KoogReasoningEfforts? = null,
+    val metadata: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
 ) {
     internal fun withId(id: String): KoogModelProfile =
         KoogModelProfile(
@@ -81,5 +84,6 @@ data class KoogModelOverride(
             maxTokens = maxTokens,
             input = input,
             reasoningEfforts = reasoningEfforts,
+            metadata = metadata,
         )
 }

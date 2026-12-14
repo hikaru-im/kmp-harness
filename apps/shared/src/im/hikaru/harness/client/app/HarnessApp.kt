@@ -176,6 +176,7 @@ import im.hikaru.harness.client.settings.GlobalHotkeyState
 import im.hikaru.harness.client.settings.LocalShortcutsRepository
 import im.hikaru.harness.client.settings.LocalShortcutsEventRoot
 import im.hikaru.harness.client.settings.toShortcutInput
+import im.hikaru.harness.client.settings.ModelCapabilityOverride
 import im.hikaru.harness.client.settings.ModelSettingsRepository
 import im.hikaru.harness.client.settings.GeneralSettingsRepository
 import im.hikaru.harness.client.settings.GitPreferencesRepository
@@ -1711,6 +1712,8 @@ public fun HarnessApp(
                     onAppearanceRetry = { appearanceScope.launch { appearance.retry() } },
                     modelSettings = modelSettings,
                     onModelEnabled = { provider, model, enabled, revision -> modelScope.launch { models.setModelEnabled(provider, model, enabled, revision) } },
+                    onProviderEnabled = { provider, enabled, revision -> modelScope.launch { models.setProviderEnabled(provider, enabled, revision) } },
+                    onModelCapabilitiesSave = { provider, model, capabilityOverride, revision -> modelScope.launch { models.saveModelCapabilities(provider, model, capabilityOverride, revision) } },
                     onModelSelected = { provider, model, revision -> modelScope.launch { models.selectModel(provider, model, revision) } },
                     onModelsRefresh = { modelScope.launch { models.load() } },
                     onModelsRetryApplication = { modelScope.launch { models.retryApplication() } },
@@ -2431,6 +2434,8 @@ private fun SettingsScreen(
     onAppearanceRetry: () -> Unit,
     modelSettings: ModelSettingsState,
     onModelEnabled: (String, String, Boolean, Long) -> Unit,
+    onProviderEnabled: (String, Boolean, Long) -> Unit,
+    onModelCapabilitiesSave: (String, String, ModelCapabilityOverride?, Long) -> Unit,
     onModelSelected: (String, String, Long) -> Unit,
     onModelsRefresh: () -> Unit,
     onModelsRetryApplication: () -> Unit,
@@ -2485,7 +2490,7 @@ private fun SettingsScreen(
             onEnterBehaviorChange = onEnterBehaviorChange, shortcutPlatform = shortcutsRepository.platform)
         SettingsSection.Appearance -> SettingsAppearancePage(appearanceState, onAppearanceChange, onAppearanceRetry)
         SettingsSection.Models -> SettingsModelsPage(modelSettings, onModelsRefresh, onProviderSave, onProviderRemove, onCredentialSet, onModelsRetryApplication, onModelsDiscover,
-            onModelsDiscoverDraft, onProviderConnect, onModelEnabled, onModelSelected)
+            onModelsDiscoverDraft, onProviderConnect, onModelEnabled, onModelSelected, onProviderEnabled, onModelCapabilitiesSave)
         SettingsSection.Connections -> SettingsConnectionsPage(connectionsState, onConnectionsRefresh, onConnectionSelect)
         SettingsSection.Shortcuts -> SettingsShortcutsPage(shortcutsRepository, globalHotkeyState)
         SettingsSection.Plugins -> SettingsPluginsPage(

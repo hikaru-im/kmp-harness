@@ -58,6 +58,18 @@ public class ModelSettingsRepository(private val backend: ModelSettingsBackend =
     public suspend fun setModelEnabled(providerId: String, modelId: String, enabled: Boolean, expectedRevision: Long): Boolean =
         mutate("enabled:$providerId:$modelId") { backend.setModelEnabled(providerId, modelId, enabled, expectedRevision) }
 
+    public suspend fun setProviderEnabled(providerId: String, enabled: Boolean, expectedRevision: Long): Boolean =
+        mutate("provider-enabled:$providerId") { backend.setProviderEnabled(providerId, enabled, expectedRevision) }
+
+    public suspend fun saveModelCapabilities(
+        providerId: String,
+        modelId: String,
+        override: ModelCapabilityOverride?,
+        expectedRevision: Long,
+    ): Boolean = mutate("model-capabilities:$providerId:$modelId") {
+        backend.saveModelCapabilities(providerId, modelId, override, expectedRevision)
+    }
+
     public suspend fun selectModel(providerId: String, modelId: String, expectedRevision: Long): Boolean =
         mutate("selected:$providerId:$modelId") { backend.selectModel(providerId, modelId, expectedRevision) }
 
